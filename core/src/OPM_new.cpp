@@ -65,7 +65,7 @@ protected:
         int32_t idx = static_cast<int32_t>(s.lastNote) * 64
                     + (noteOffset_ * 64) / 12
                     + masterTune_
-                    + offset + lfoOffset;
+                    + s.fineFreq + offset + lfoOffset;
 
         // 除算でオクターブを直接求める (ループ方式はオーバーフロー時に誤る)
         int oct = idx / 768;

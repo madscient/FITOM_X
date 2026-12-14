@@ -25,6 +25,9 @@ from fm_pitch import SINE
 # 未対応の操作は、docs/STATUS.md の4節に載っている既知の未対応。測って表示するが不合格に数えない。
 TARGETS = [
     ("OPN2 (control)", "fmemuif_opn_profile.json", "OPN2", 17, 0, 0, SINE["opn"], set()),
+    # OPM 系だけが F-number ではなく KC/KF で音程を書くので、音程の計算が他の FM と別になる
+    ("OPM", "fmemuif_opm.profile.json", "OPM", 25, 0, 0, SINE["opm"], set()),
+    ("OPZ", "fmemuif_opz.profile.json", "OPZ", 26, 0, 0, SINE["opz"], set()),
     # PSG バンク 24 番は SAA1099 向けの矩形波
     ("SAA1099", "fmemuif_ibmpc.profile.json", "SAA", 67, 0, 24, None, set()),
     ("SAA1099 (psg_stereo)", "fmemuif_psg_stereo.profile.json", "SAA", 67, 0, 24, None, set()),
