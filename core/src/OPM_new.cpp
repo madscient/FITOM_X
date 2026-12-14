@@ -372,48 +372,20 @@ public:
         setReg(0x15, 0x01, true);
     }
 
-    // OPZ の $20+ch bit6 は OPM の L 出力イネーブルではなくキーオン
-    // (updateKey が管理する)ため、ここでは触れない。出力イネーブルは
-    // $20 bit7 (R) と $30 bit0 の OR で決まり、L 単独定位を表現する
-    // ビットが存在しないため、左寄せは両出力を有効にして扱う
-    // (無効にすると $20 bit7=0 と合わせてチャンネルが完全に無音になる)。
+    // $20+ch bit7 は、片側だけに出すときの側(0=L / 1=R)。両側に出るのは
+    // $0A bit2 と $30+ch bit0 がともに 1 のとき。$30+ch の bit1-0 は、$15 bit0 が
+    // 1 の間に書いた値だけがチップに入る($0A と $15 は init() で立てる)。
+    // bit6 は OPM の L 出力イネーブルではなく EG 割り込みの許可で、使わない。
     void updatePanpot(uint8_t ch) override {
-        int8_t pan = chState_[ch].panpot;
-        const bool right = (pan > 20);
-        const bool left  = (pan < -20);
+        const int8_t pan = chState_[ch].panpot;
+        const bool right  = (pan > 20);
+        const bool center = !right && (pan >= -20);
         setReg(static_cast<uint16_t>(0x20 + ch),
-               static_cast<uint8_t>((getReg(static_cast<uint16_t>(0x20 + ch)) & 0x7F)
-                                    | (left ? 0x00 : 0x80)), false);
+               static_cast<uint8_t>((getReg(static_cast<uint16_t>(0x20 + ch)) & 0x3F)
+                                    | (right ? 0x80 : 0x00)), true);
         setReg(static_cast<uint16_t>(0x30 + ch),
                static_cast<uint8_t>((getReg(static_cast<uint16_t>(0x30 + ch)) & 0xFE)
-                                    | (right ? 0x00 : 0x01)), false);
-    }
-
-    // キーオンは $20+ch bit6。$08 は OPM 互換のキーオンレジスタとしても
-    // 働く(実チップ)一方、チャンネル選択レジスタでもあり、書き込むと
-    // $E0-$FF がプリセットメモリから復元される。このため
-    //   (1) $08 は必ず先に書く (後に書くとダンプ/サステインで設定した
-    //       RR がプリセット値へ戻されてしまう)
-    //   (2) $20 への書き込みがキーオンとして解釈されるのは $08 で選択中の
-    //       チャンネルに対してのみ
-    // という2つの制約があり、$08 → $E0-$FF → $20 の順序は入れ替えられない。
-    // 同一チャンネルの再トリガー時に値が変わらずスキップされるのを防ぐため
-    // $20 は forceWrite で書く。
-    void updateKey(uint8_t ch, bool keyOn) override {
-        const auto& s = chState_[ch];
-        const HwPatch& p = s.hwPatch;
-        setReg(0x08, static_cast<uint8_t>((keyOn ? 0x78 : 0) | ch), true);
-        if (keyOn && s.wasReleasing) {
-            for (int i = 0; i < 4; ++i) {
-                const FmHwOp& o = p.hwOp[kMap[i]];
-                setReg(static_cast<uint16_t>(0xE0 + i * 8 + ch),
-                       static_cast<uint8_t>(((o.SL & 0xF) << 4) | 0xF));
-            }
-        }
-        if (!keyOn) updateSustain(ch);
-        setReg(static_cast<uint16_t>(0x20 + ch),
-               static_cast<uint8_t>((getReg(static_cast<uint16_t>(0x20 + ch)) & 0xBF)
-                                    | (keyOn ? 0x40 : 0x00)), true);
+                                    | (center ? 0x01 : 0x00)), true);
     }
 
     void updateVoice(uint8_t ch) override {
