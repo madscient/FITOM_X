@@ -2,7 +2,7 @@
 
 使い方: python tools/code_review/findings_to_xlsx.py <findings.md> <out.xlsx> [生成元のコミット] [--force]
 生成元のコミットを省くと、指摘の文書を最後に変えたコミットをgitから取る。
-既にある一覧の「判断」「メモ」に書き込みがあると、--force が無い限り上書きしない。
+既にある一覧の「判断」「メモ」に書き込み(指摘の文書と違う判断、空でないメモ)があると、--force が無い限り上書きしない。
 検査として、項目の数、判断・確度の欠け、種類2の根拠の強さの欠け、区切りごとの数を標準出力に出す。
 openpyxlが要る。
 """
@@ -26,22 +26,6 @@ if len(args) not in (2, 3):
     sys.exit(__doc__)
 src, out = args[0], args[1]
 
-# 一覧の「判断」「メモ」は利用者が書き込む欄で、作り直すと消える。
-# 書き込みのある一覧は、--force を付けない限り上書きしない。
-if os.path.exists(out) and not force:
-    from openpyxl import load_workbook
-    old = load_workbook(out, read_only=True)
-    if '指摘' in old.sheetnames:
-        ows = old['指摘']
-        ohdr = [c.value for c in next(ows.iter_rows(min_row=1, max_row=1))]
-        if '判断' in ohdr and 'メモ' in ohdr:
-            ji, mi = ohdr.index('判断'), ohdr.index('メモ')
-            edited = [r[0] for r in ows.iter_rows(min_row=2, values_only=True)
-                      if (r[ji] not in (None, '未')) or (r[mi] not in (None, ''))]
-            if edited:
-                sys.exit(f'{out} の判断・メモに書き込みがある({len(edited)}件、例: {", ".join(map(str, edited[:5]))})。'
-                         '指摘の文書へ書き戻してから作り直すか、--force を付ける')
-    old.close()
 if len(args) == 3:
     commit = args[2]
 else:
@@ -177,6 +161,25 @@ for reg in regions:
     print('strength', reg, {s: c.get(s, 0) for s in ('指示', '強', '弱', '無')})
 print('bugs per region', dict(Counter(r['region_no'] for r in rows if '1' in r['types'].split('・'))))
 
+# 一覧の「判断」「メモ」は利用者が書き込む欄で、作り直すと消える。
+# 書き込みのある一覧は、--force を付けない限り上書きしない。指摘の文書と同じ判断は、
+# 文書から写したものなので書き込みに数えない。
+if os.path.exists(out) and not force:
+    from openpyxl import load_workbook
+    doc_judge = {r['num']: r['judge'] for r in rows}
+    old = load_workbook(out, read_only=True)
+    if '指摘' in old.sheetnames:
+        ows = old['指摘']
+        ohdr = [c.value for c in next(ows.iter_rows(min_row=1, max_row=1))]
+        if '判断' in ohdr and 'メモ' in ohdr:
+            ji, mi = ohdr.index('判断'), ohdr.index('メモ')
+            edited = [r[0] for r in ows.iter_rows(min_row=2, values_only=True)
+                      if (r[ji] not in (None, '未', doc_judge.get(r[0]))) or (r[mi] not in (None, ''))]
+            if edited:
+                sys.exit(f'{out} の判断・メモに書き込みがある({len(edited)}件、例: {", ".join(map(str, edited[:5]))})。'
+                         '指摘の文書へ書き戻してから作り直すか、--force を付ける')
+    old.close()
+
 # ---- 書き出し ----
 FONT = 'Meiryo'
 base = Font(name=FONT, size=10)
@@ -246,7 +249,7 @@ legend = [
     ('生成元', f'docs/plans/code-review-findings.md(コミット {commit})。この一覧は写しで、元は指摘の文書'),
     ('作り方', '指摘の文書の番号つきの項目を、1件1行に機械的に分けた。文言は変えていない(コードの印のバッククォートだけ外した)'),
     ('書き込む欄', '黄色の「判断」と「メモ」。ほかの欄は指摘の文書の写し'),
-    ('判断の欄', '今は全件「未」。書き方は決めていない。指摘の文書へ書き戻すときに形を決める'),
+    ('判断の欄', '「未」はまだ決めていないもの。「直した」は、直した日付と作業記録の見出しを添えてある。書き込むときの書き方は決めていない。指摘の文書へ書き戻すときに形を決める'),
     ('行番号', '各区切りのHEAD(「行番号の基準のHEAD」の欄)のもの。コードを直すと行がずれるので、直す前に開いて確かめる'),
     ('種類', '1 不具合 / 2 legacyとの違い / 3 チップファミリー間の不一致(区切りによってはチャンネルの種類・バンクの種類・アプリの間の不一致を含む) / 4 使われていないコードと古いままの重複(古いコメント・文書の食い違いを含む) / 5 決めた仕様との食い違い。「1・2」は両方に当たる'),
     ('根拠の強さ', '種類2に付ける。指示 = 設計者が作り直しのときに変えるよう指示した / 強 = 資料・測定・テストで裏づけられる、または旧の不具合の修正 / 弱 = 文書・worklog・コミット・会話記録に理由があるが裏づけは無い / 無 = 見つからない'),
