@@ -246,6 +246,10 @@ bool FITOMConfig::loadProfile(const fs::path& path, PatchManager* patchMgr)
     } catch (const json::exception& e) {
         FITOM_LOG_ERR("Profile parse error: " << e.what());
         return false;
+    } catch (const std::exception& e) {
+        // JSONの中のパスの変換(std::filesystem::path)も例外を投げる。
+        FITOM_LOG_ERR("Profile load error: " << e.what());
+        return false;
     }
 }
 

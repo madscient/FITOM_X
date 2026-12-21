@@ -186,6 +186,8 @@
 **プロファイルを問わないもの**
 - [ ] vcpkgから取ったDear ImGui 1.92.8・GLFW 3.5.1で組んだ`fitom_gui`(GUI)が起動し、表示と操作が前と変わらない。版はサブモジュールのときと同じだが、GLFWは共有ライブラリになり、`glfw3.dll`が実行ファイルの隣に置かれる。ビルドとテストまでは確かめた
 - [ ] システム設定ダイアログの部位ゲインのスライダー(GUI)と、その音。実物のFitomEmuIFと名前指定の部位ゲインに対応したエンジン(YMEngine/DSGemuEngine/DSAemuEngine)を組み合わせて鳴らしたことは無い。`CFITOM`/`FITOMBridge`層(物理チップの添字からポートへの対応とロック)はテストが通っておらず、`HWPlugin_Write`と並行しないことはロックを取る箇所を読んで判断しただけ
+- [ ] 日本語のフォルダに置いたプロファイルで、`fitom_gui`(GUI)が起動し、プロファイル選択画面・ウィンドウタイトル・実行中のプロファイルの切替・パッチエディタの起動が正しく動く。`fitom_render`と`fitom_cli`では、日本語とハングルのフォルダで確かめた。`fitom_gui`は、同じマニフェストが入っていることだけをテストで確かめている
+- [ ] 名前に日本語を含むMIDIポート(「USB オーディオ デバイス」等)が、MIDIポート設定ダイアログ(GUI)に最後まで表示され、保存したプロファイルから開ける。名前をUnicode版のAPIで取るようにした。英数字だけの名前の列挙は確かめた
 - [ ] SF2直行パスのMIDIモニター表示と、CH設定ダイアログの窓の切替(GUI)
 - [ ] レジスタダンプモニターのスクロールバー、チャンネルレベルメーターの束ねられたチップの表示(GUI。いずれも修正後の再確認)
 - [ ] RtMidi 6.1.0(`vcpkg-ports/rtmidi`)で、実際のMIDI鍵盤からの入力で鳴る。鳴らしながらMIDIポート設定ダイアログ(GUI)でポートを付け替えても、終了しても落ちない。Windowsでのビルドと、WinMMのポートの列挙(`fitom_midi_rtmidi.dll`を直接呼んで、WinMMが返すポート数と一致)は確かめた。Linux(ALSA)・macOS(CoreMIDI)ではビルドしていない
@@ -237,7 +239,6 @@
 **設定の読み込み**
 - YMZ771(SSGS3)の`stereo_pair`は組になる。`FITOMConfig::subDeviceAcceptsStereoPair()`はSSGS3を組の対象外にしているが、この判定は複合デバイスのサブデバイスにしか掛からず、SSGS3は複合デバイスに展開されないため。`docs/manuals/profile-reference.md`の`stereo_pair`の注意は「YMZ771は組にならない」と書いている。コードと文書のどちらに合わせるかは未決(`docs/plans/code-review-findings.md`の2-10)。**確認済み**: `FITOMConfig::buildDevice()`の単独のチップの分岐と、組み合わせ処理を読んで確認。プロファイルを読み込んではいない
 - `auto_devices`が返すデバイスは`hw_plugins`のループの中で作られ、`loadSf2Banks()`より前になるので、`chip:"SF2"`を返しても`soundfonts`の一覧は空で渡る。SF2の宣言の数え上げも`devices[]`しか見ないので、`sf2_banks`があるとSF2が宣言されていないとして扱われる(`docs/plans/code-review-findings.md`の2-11)。**確認済み**: `FITOMConfig`の読み込みの順を読んで確認。FitomSf2IFの`HWPlugin_Enumerate`は`chip`を持たないエントリを返すので、今は未知のチップとして作られる(FitomSf2IF `ae15e91`を読んだ結果。originの最新は見ていない)
-- Windowsで、プロファイル・バンク・PCMイメージのパスに日本語などASCII以外の文字があると、無音になるか、起動の途中で落ちる。実行ファイルがJSONのUTF-8の文字列を、システムのコードページ(日本語のWindowsでは932)として読むため。**確認済み**: `fitom_render`で、バンク・PCMイメージカタログ・その中の像・プロファイルのフォルダを1つずつ日本語の名前にすると、無音で終了コード0になるか、0xC0000409で落ちる(SMFとWAVのパスだけなら正常)。同じ実行ファイルの写しに、文字コードをUTF-8にするマニフェスト(`activeCodePage`)を付けると、日本語でもハングルでも、実行ファイル自身のフォルダが日本語でも鳴る。コードページはプロセスに1つなので、FitomEmuIFの側も一緒に直る。`fitom_cli`・`fitom_gui`では試していない。落ちるときに何も表示されないのは、`FITOMConfig::loadProfile()`が`json::exception`しか捕まえないため(**推測**: コードの読解)。`docs/plans/code-review-findings.md`の6-21も同じコードページの話
 
 **HWプラグインの部位ごとのゲイン**
 - `devices[]`側の記述を変えると`params`が一致しなくなり、保存済みの`part_gains`が掛からなくなる(読み込み時に警告は出る)。GUIから付け替える手段は無い
@@ -259,7 +260,7 @@
 - VGMレコーディング: 設計検討完了・実装未着手。`docs/proposals/vgm-recording.md`。SMFからのVGM出力は、サンプル単位の時計を持つ`fitom_render`に足す方針
 
 **ビルド**
-- `vcpkg-ports/rtmidi`は、上流のvcpkgのrtmidiが6.0.0までしか無いために持っているoverlay port。上流が6.1.0以上になったら、このディレクトリと`vcpkg.json`の`overlay-ports`を消す
+- `vcpkg-ports/rtmidi`は、上流のvcpkgのrtmidiが6.0.0までしか無いことと、Windowsのポート名をUnicode版のAPIで取らせる(`UNICODE`を定義して組む)ために持っているoverlay port。上流が6.1.0以上になり、`UNICODE`の定義も要らなくなったら、このディレクトリと`vcpkg.json`の`overlay-ports`を消す
 - 依存ライブラリをvcpkgから取る構成は、Windows(`windows-vs2026-x64`、x64-windows)でだけ組んだ。Linux・macOSでは組んでいない(vcpkgの既定のtripletは静的リンクで、Boost.Logのリンク方式の定義はvcpkgのBoostが伝える前提)
 - 呼び出し元の無いコード: `ISoundDevice::reset()`(複合デバイスが子へ転送するだけ)、`core/src/Fnum.h`/`Fnum.cpp`の`CFnumTable`(グローバル`theFnum`は生成される)、`CFITOM::getDeviceVoiceType()`、`calcEffectiveLevel`(宣言のみで定義が無い)と`linearToDb`(`VoiceProcessor.h`)、`CAdPcmBase::resolvePcmEntry()`、`PatchManager::loadDrumBankJson()`(実際に使うのは`loadDrumKitJson()`)、内部用MIDIパイプの`MidiInDevice::listenPipe`。**確認済み**: grepで参照を数えて確認
 

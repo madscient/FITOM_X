@@ -27,6 +27,8 @@ target_link_libraries(fitom_gui
 set_target_properties(fitom_gui PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+fitom_use_utf8_codepage(fitom_gui)
+
 # assets/ (日本語フォント等) を実行ファイルと同じディレクトリへコピーする。
 # main.cpp の loadJapaneseFont() は exeDir()/assets/fonts/... を第一候補
 # として探索する。

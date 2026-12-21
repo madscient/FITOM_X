@@ -58,6 +58,7 @@ FITOM のプロファイルの `hw_plugins[].profile` に書き、`HWPlugin_Init
 
 - FITOM は DLL をロードした直後、他のどの関数よりも先に一度だけ呼ぶ
 - `profile_path` はプロファイルの `hw_plugins[].profile` の値。省略されていれば `nullptr` を渡すので、プラグイン自身の既定の探索規則で設定ファイルを探すこと。FITOM はこのファイルの中身を解釈しない
+- パスの文字列は UTF-8 で渡す(`HWPlugin_InitOffline`、`HWPlugin_Open` の `params_json` の中のパスも同じ)。Windows でも、FITOM_X の実行ファイルはプロセスのコードページを UTF-8 にしているので、`fopen` や `std::filesystem::path` へそのまま渡してよい。設定ファイル(JSON)に書かれたパスも同じ
 - `HW_OK` 以外を返すと、FITOM はそのプラグインを登録せず、以降どの関数も呼ばない
 - 初期化前に他の関数が呼ばれた場合は失敗を返すこと
 

@@ -92,3 +92,19 @@ HWプラグイン(実機・エミュレータ)と音声出力の設定は、`fit
 | `fitom.conf.json`の`profiles.root` | カレントワーキングディレクトリ |
 
 `banks`系は、どちらも「参照元のファイルの置き場所を起点にする」という考え方で揃えている。プロファイルとバンク一式をどこに置いても、起動時のカレントディレクトリに依存せず同じ結果になる。
+
+## パスの文字コード
+
+パスは、どの環境でもUTF-8の`std::string`として持ち、変換せずに`std::filesystem::path`・ファイルのAPI・HWプラグインへ渡す。JSONがUTF-8で、Linux・macOSのファイル名もUTF-8のため。
+
+Windowsでは、`char`のAPIと`std::filesystem::path`がプロセスのコードページで文字列を読む。`fitom_cli`・`fitom_render`・`fitom_gui`は、マニフェスト(`apps/utf8_codepage.manifest`)でプロセスのコードページをUTF-8にしている(`CMakeLists.txt`の`fitom_use_utf8_codepage()`)。
+
+- コードページはプロセスに1つなので、読み込んだDLLにも効く。`main()`の`argv`もUTF-8で届く
+- 実行ファイルを足すときは、`fitom_use_utf8_codepage()`を呼ぶ。忘れると、日本語などのパスだけが開けない実行ファイルになる。`tests/test_windows_codepage.cpp`は、`tests/CMakeLists.txt`に並べた実行ファイルのマニフェストを調べ、`fitom_render`を日本語とハングルのフォルダで走らせる
+- 効くのはWindows 10のバージョン1903から(Microsoftの文書による)。それより前のWindowsではシステムのコードページのままで、ASCII以外の文字を含むパスは開けない
+- ANSI版のWindows APIのうち、長さの決まった欄に文字列を返すもの(WinMMの装置名の32バイト等)は、UTF-8にすると日本語が10文字ほどで切れる。このためRtMidiはUnicode版のAPIで組む(`vcpkg-ports/rtmidi`)。同じ形のAPIを使うときは、Unicode版を呼んでUTF-8へ変換する
+- テスト本体(`fitom_tests`)はシステムのコードページのまま動く
+
+### 見送った案と理由
+
+- パスを扱う箇所を1つずつ`u8path()`等に替える: 古いWindowsでも効くが、FITOM_Xだけで十数か所あり、HWプラグインの側も同じように直す必要がある。1か所でも漏れると、その種類のファイルだけが開けない

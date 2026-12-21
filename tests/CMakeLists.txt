@@ -66,6 +66,27 @@ if(TARGET fitom_render_lib)
     target_link_libraries(fitom_tests PRIVATE fitom_render_lib)
 endif()
 
+# Windowsの実行ファイルのコードページ。テスト本体とは別の実行ファイルを調べるので、
+# このとき作る実行ファイルの場所をコンパイル定義で渡す。
+if(WIN32)
+    set(_fitom_exes "")
+    foreach(_exe fitom_cli fitom_render fitom_gui)
+        if(TARGET ${_exe})
+            add_dependencies(fitom_tests ${_exe})
+            string(APPEND _fitom_exes "$<TARGET_FILE:${_exe}>|")
+        endif()
+    endforeach()
+    if(_fitom_exes)
+        target_sources(fitom_tests PRIVATE test_windows_codepage.cpp)
+        target_compile_definitions(fitom_tests PRIVATE
+            "FITOM_TEST_EXECUTABLES=\"${_fitom_exes}\"")
+        if(TARGET fitom_render)
+            target_compile_definitions(fitom_tests PRIVATE
+                "FITOM_TEST_RENDER_EXE=\"$<TARGET_FILE:fitom_render>\"")
+        endif()
+    endif()
+endif()
+
 # 内部用MIDIパイプ(fitom_midi_pipe)の回帰テスト。DLL自体が
 # FITOM_BUILD_BACKEND_MIDI_PIPE=OFF(既定)ではビルドされないため、
 # このソース・依存関係もそのときは追加しない(既存テストスイートへの

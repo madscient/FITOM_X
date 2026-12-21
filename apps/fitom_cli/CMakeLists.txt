@@ -24,3 +24,5 @@ target_include_directories(fitom_cli
 # 実行ファイルとDLLが同じディレクトリに揃っている必要がある。
 set_target_properties(fitom_cli PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+fitom_use_utf8_codepage(fitom_cli)

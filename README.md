@@ -170,7 +170,7 @@ FITOM_X/
 
 依存ライブラリ(Boost・nlohmann/json・RtMidi・Catch2、GUI をビルドするときは Dear ImGui・GLFW)は、
 configure のときに vcpkg が `vcpkg.json` に従って取得します。RtMidi は、上流の vcpkg に無い 6.1.0 を
-`vcpkg-ports/rtmidi` に持っています。
+Unicode 版の API で組むように変えて、`vcpkg-ports/rtmidi` に持っています。
 
 ---
 

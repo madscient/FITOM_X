@@ -16,6 +16,7 @@
 // HWPlugin_Render は、L に「それまでに受け取った書き込みの回数」、R に 0.25 を
 // 書く。書き込みが何フレーム目から反映されたかをテストで読めるようにするため。
 // HWPlugin_InitOffline で受け取ったサンプルレートは StubHWPlugin_GetOfflineRate で読める。
+// 設定ファイルのパスは、渡されたら開いてみて、開けなければ失敗を返す。
 //
 // HWPlugin_SetMasterVolume で受け取った値は、テスト専用のエクスポート
 // StubHWPlugin_GetMasterVolume で読み出せる (契約に読み出しの関数が無いため)。
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -198,9 +200,10 @@ FITOM_HWP_API HWResult FITOM_HWP_CALL HWPlugin_SetMasterVolume(HWHandle handle, 
 
 #if !defined(STUB_HWPLUGIN_NO_PARTS) && !defined(STUB_HWPLUGIN_HEAD_ONLY)
 
-FITOM_HWP_API HWResult FITOM_HWP_CALL HWPlugin_InitOffline(const char*, uint32_t sample_rate)
+FITOM_HWP_API HWResult FITOM_HWP_CALL HWPlugin_InitOffline(const char* profile_path, uint32_t sample_rate)
 {
     if (sample_rate == 0) return HW_ERR_INVALID_ARG;
+    if (profile_path && *profile_path && !std::ifstream(profile_path)) return HW_ERR_OPEN_FAILED;
     g_offlineRate = sample_rate;
     return HW_OK;
 }

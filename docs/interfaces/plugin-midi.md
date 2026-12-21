@@ -117,7 +117,8 @@ typedef void (FITOM_MIDIP_CALL *MidiInCallback)(
 ### ビルド環境
 - [RtMidi](https://github.com/thestk/rtmidi) 本体はvcpkgから取得する。上流のvcpkgの
   ポートは6.0.0までなので、6.1.0を`vcpkg-ports/rtmidi`のoverlay portで持つ
-  (JACKとWindows MIDI ServicesのバックエンドはOFF、ALSAはLinuxだけで有効)
+  (JACKとWindows MIDI ServicesのバックエンドはOFF、ALSAはLinuxだけで有効)。
+  Windowsでは、日本語のデバイス名が途中で切れないように、Unicode版のWinMMのAPIで組む
 - RtMidiは静的リンクする(`fitom_midi_rtmidi.dll`/`.so`/`.dylib` 単体で完結し、
   追加のランタイムDLLインストールは不要)
 - プラットフォームAPI選択はRtMidi側が自動判定する: Windows→WinMM、

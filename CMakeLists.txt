@@ -97,6 +97,16 @@ add_subdirectory(plugin_sdk)
 # コアライブラリ (fitom_core static lib)
 add_subdirectory(core)
 
+# 実行ファイルのコードページをUTF-8にする(Windowsのみ)。JSONの中のパスはUTF-8で、
+# コアもHWプラグインもそれをcharの文字列のままファイルのAPIへ渡す。Windowsでは
+# charのAPIがプロセスのコードページで読むため、これが無いと日本語などのパスが
+# 開けない。コードページはプロセスに1つで、読み込んだDLLにも効く。
+function(fitom_use_utf8_codepage target)
+    if(MSVC)
+        target_sources(${target} PRIVATE "${CMAKE_SOURCE_DIR}/apps/utf8_codepage.manifest")
+    endif()
+endfunction()
+
 # CLIモニターツール (コア機能を評価するためのテキストコンソール版)
 option(FITOM_BUILD_CLI "fitom_cli (テキストコンソールモニター) をビルド" ON)
 if(FITOM_BUILD_CLI)

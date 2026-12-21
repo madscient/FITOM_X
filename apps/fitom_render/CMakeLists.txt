@@ -33,3 +33,5 @@ target_include_directories(fitom_render
 # HWプラグインDLLと同じ ${CMAKE_BINARY_DIR}/bin に出力する(fitom_cli と同じ理由)。
 set_target_properties(fitom_render PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+fitom_use_utf8_codepage(fitom_render)

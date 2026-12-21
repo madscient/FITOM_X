@@ -172,7 +172,8 @@ int main(int argc, char** argv)
     HWPluginRegistry& registry = config->getHWPluginRegistry();
     registry.setOfflineSampleRate(opt->rate);
     if (!config->loadProfile(opt->profile, pmPtr)) {
-        std::cerr << "プロファイルの読み込みに失敗しました: " << opt->profile.string() << "\n";
+        std::cerr << "プロファイルの読み込みに失敗しました: " << opt->profile.string()
+                  << "\n(詳細はログを見てください)\n";
         return 1;
     }
     const auto failed = registry.failedPlugins();
