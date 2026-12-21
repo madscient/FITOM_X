@@ -101,7 +101,7 @@ COPM : CSoundDevice                    (YM2151, 8ch)
   `$30+ch`のbit1-0は、`$15` bit0が1の間に書いた値だけがチップに入る。`$0A` bit2が0のときは、
   出力ではなく音程を半音単位でずらす。どちらのビットも`COPZ::init()`が立てる(`$0A`=0x04、`$15`=0x01)。
   `$30+ch`はKFと同居するので、`updateFreq`はbit1-0を保って書く。
-  出典は、YMEngineが使うymfm-fix(実チップの実測とYM2414-LLEに合わせたymfmのフォーク)の`e994e1e`の
+  出典は、YMEngineが使うymfm-fix(実チップの実測とYM2414-LLEに合わせたymfmのフォーク)の`b0c1d2a`の
   `ymfm_opz.h`・`ymfm_opz.cpp`。上流のymfm(`81aec25`)は`$20+ch` bit6をキーオンとし、`$08`では
   キーオンしないので、上流のymfmで組んだエンジンでは`COPZ`は鳴らない。
   回帰テストは`tests/test_opz_keyon.cpp`。
