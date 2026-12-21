@@ -169,7 +169,10 @@
 プロファイル名はFITOM_stagingの`config/profiles/`のもの(**確認済み**: FITOM_staging `45b5517`の各プロファイルの`devices[].chip`を数えた。見出しにはSF2を書いていない)。
 
 **準備**
-- [ ] FITOM_stagingの`bin/`を、FITOM_X `9e3831c`以降のビルドに入れ替える。それより前のビルドでは、OPM/OPZ(OPP含む)は半音高く、SAA1099は1オクターブ低く、SCCは高い音ほど低く(A4で約-7セント、A6で約-27セント)鳴る。今のビルドは`glfw3.dll`とBoost 1.92のDLLを実行ファイルの隣に置くので、それらも一緒に写す。`fitom_render`で使うには、FitomEmuIF.dllが`3d16a0f`以降のビルドである必要がある。日本語などのパスとOPL4のRAMの波形を使うには、FITOM_X `26b08ec`以降のビルドにする。このとき、実行ファイルと`fitom_midi_rtmidi.dll`を必ず一緒に入れ替える(実行ファイルだけだと、長い日本語のMIDIポート名が途中で切れる)。`bin/engines/YMFMEngine.dll`は、YMEngine `e08120b`以降のビルドにする。それより前のDLLでは、今のFITOM_XのOPZは全く鳴らない(**確認済み**: `fitom_render`で、YMEngine `3600db7`の頃(10月23日)のDLLと組み合わせて無音になった)。YMEngineは`e08120b`でymfmのサブモジュールのURLが変わった。FITOM_stagingの`setup.ps1 -Pull -Build`は、`b8fb86d`からサブモジュールも進める(FITOM_stagingの`docs/worklog/2026-12.md`の3.86)。手で更新するときは、YMEngineで`git submodule sync`と`git submodule update --init`をする。`setup.ps1`はFITOM_Xを`windows-vs2026-x64-gui-imgui`の構成から配置するので、そのマシンでこの構成を一度作っておく。`bin/`はgit管理外でマシンごとに中身が違う(FITOM_stagingの`docs/STATUS.md`の「`bin/`」節)
+- [ ] FITOM_stagingの`bin/`を、FITOM_Xの今のビルドに入れ替える。FITOM_stagingで`setup.ps1 -Pull -Build`を走らせると、全リポジトリをpullし、ビルドして配置する。`bin/`はgit管理外でマシンごとに中身が違い、入れ替えたのは2台のうち1台だけ(**確認済み**: 2026年12月21日、`bin/build_info.json`とDLLの中身)。入れ替えたかは、`bin/build_info.json`のFitomXが`26b08ec`以降かで分かる。`setup.ps1`はFITOM_Xを`windows-vs2026-x64-gui-imgui`の構成から配置するので、そのマシンでこの構成を一度作っておく。手で入れ替えるときは、次の組を揃える
+  - 実行ファイルと`fitom_midi_rtmidi.dll`(実行ファイルだけだと、長い日本語のMIDIポート名が途中で切れる)、`glfw3.dll`、Boost 1.92のDLL
+  - `YMFMEngine.dll`はYMEngine `e08120b`以降。それより前のDLLでは、OPZが全く鳴らない(**確認済み**: `fitom_render`で、YMEngine `3600db7`の頃のDLLと組み合わせて無音になった)。YMEngineを手で更新するときは、`git submodule sync`と`git submodule update --init`をする
+  - `fitom_render`で使うFitomEmuIF.dllは`3d16a0f`以降、FitomSf2IF.dllは`12803b9`以降
 
 **`emu_ibmpc`(SAA×2 / OPL2 / OPL3 / OPM / DCSG)**
 - [ ] SAA1099: システム設定ダイアログ(GUI)でマスターピッチを430/450Hzへ変えると、発音中の音程が追従する。A4・ピッチベンド・ファインチューン・ビブラートと、プロファイルの`master_pitch`での追従は`tools/render_measure/pitch_controls.py`で測って確かめた
@@ -279,7 +282,7 @@
 | FitomHwIF | 部位ゲインに追従済み(部位を0個返す実装)。`HWPlugin_SetMasterVolume`とオフライン描画の組は、実機なので実装しない。`IHWPlugin.h`の写しは`faaf183`の版(`5a97edc`)。現行との差はオフライン描画のコメントだけで、FitomHwIFには関係しない |
 | FitomSf2IF | オフライン描画の組を実装済み(`12803b9`)。部位ゲインと`HWPlugin_SetMasterVolume`はエクスポートしない(SF2のデバイスにはマスターボリュームをSysExで送る)。`IHWPlugin.h`の写しは`faaf183`の版と同一。fluidsynthが64フレーム単位で合成するので、書き込みの反映は次の64フレームの境界まで遅れる(FitomSf2IFのテストで**確認済み**、`b64b307`)。契約はこれに合わせて、書き込みの反映を次の64フレームの境界まで遅らせてよいとしており、`fitom_render`はMIDIイベントを64フレームの格子に揃えて送る。`fitom_render`と組み合わせて鳴り、FMと発音の時刻が揃うことを測った(`12803b9`のビルド、`tools/render_measure/sf2_render.py`)。FitomSf2IFの`docs/STATUS.md`は同期の方法を「描画の頭に空フレームを置く」と書いていて、実際の方法と食い違う。FitomSf2IF側で直す |
 | DSAemuEngine | Y8960のSSG部を`SSGEX`の名前で公開し、旧名`SSGS`を受け付けない(`46c2fbe`) |
-| FITOM_staging | `config_schema/`の写しはFITOM_Xの`8e60629`の版(`b4c8f15`。**確認済み**: 11本とも中身が一致)。FITOM_stagingからの依頼文`docs/plans/request-FITOM_X.md`は、FITOM_staging側で消す約束になっている。`emu_msx2pp`プロファイルは、Y8960の5ブロック(OPLLEX/OPL2EX/SSGEX/SCCEX/OPM)を1個ずつ載せている(10月25日にorigin `ef55367`まで読んで確認) |
+| FITOM_staging | `config_schema/`の写しはFITOM_Xの`8e60629`の版(`b4c8f15`。**確認済み**: 11本とも中身が一致)。`emu_msx2pp`プロファイルは、Y8960の5ブロック(OPLLEX/OPL2EX/SSGEX/SCCEX/OPM)を1個ずつ載せている(10月25日にorigin `ef55367`まで読んで確認) |
 | YMEngine | `e08120b`(2026年12月14日)で、ymfmを上流からフォークのymfm-fix(`b0c1d2a`)に替えた。OPZは実チップの実測とYM2414-LLEに合わせてあり、`COPZ`はこの割り当てで書く(`docs/design/chip-notes.md`「OPM系」)。OPLL系のEG、OPN系のSSG-EG、ADPCM-Bの終端の扱いも変わった(YMEngineの`doc/CHANGELOG.md`)。FM系の音程・発音の有無・音量・チャンネルの再利用・音程の操作は、替える前後のDLLで変わらない(**確認済み**: `tools/render_measure/`の5本。持続音が中心なので、EGとADPCM-Bの終端の違いは測れていない) |
 | FmGenEngine | A4の音程が、出力のサンプルレートによって数セントずれる。`emu_fmgen_opn`のOPN系(7,159,090Hz)で、44.1kHzでは-3.6セント、48kHzでは+5.5セント、96kHzでは-7.6セント(**確認済み**: `tools/render_measure/fm_pitch.py`で測定)。同じドライバ・同じクロック・同じレートのYMFMEngineは±0.1セント以内なので、FITOM_Xの外の問題。**推測**: FmGenEngine(fmgen)のレート変換の丸め。コードは読んでいない |
 | FITOM_patch_editor | Windowsで日本語などのパスを扱えるようにした(`3adafeb`。FITOM_Xと同じマニフェスト。日本語名とハングル名のバンクの読み書きは、FITOM_patch_editorのセッションが走らせて確かめた。GUIは起動していない)。コードにOPLLEX/SSGEX/SCCEXが無い。SSGS_ADPCMとSILENCEは手元に写した`chip-capabilities.json`に出てくるだけ |
