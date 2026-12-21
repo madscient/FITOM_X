@@ -5,7 +5,7 @@
   "audio_device": "",
   "engines": [
     {
-      "dll": "YMEngine",
+      "dll": "engines/YMFMEngine",
       "chips": [
         { "chip": "OPN",   "clock": 3993600, "pan": 0 },
         { "chip": "OPN2",  "clock": 7670454, "pan": 0 },

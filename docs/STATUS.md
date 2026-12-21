@@ -266,7 +266,6 @@
 
 **設定スキーマ**
 - `profile.schema.json`の`hw_banks[].group`の`enum`は`EPSG`/`DCSG`/`SAA`/`SCC`/`SCCP`を許すが、読み込みは警告を出してそのバンクを捨てる(PSG系は`SSG`のバンク空間を共有するため)。スキーマの検証は通るのに読まれない。`enum`から外すか、説明に書くかは未決(**確認済み**: `FITOMConfig::loadDrumBanks()`のPSG系の分岐と、スキーマの`enum`を読んだ)
-- `profile.schema.json`の`devices[].engine`の`examples`が`"YMEngine"`/`"AYEngine"`のまま。実際のプロファイルが書く値は`"engines/YMFMEngine"`等(**確認済み**: FITOM_stagingの全プロファイルの`engine`の値を数えた)。FITOM_stagingの写しも同じで、原本の修正を待っている
 
 ---
 

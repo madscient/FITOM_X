@@ -10,7 +10,7 @@
       "label": "OPM",
       "plugin": "FitomEmuIF",
       "type": "FMHWIF",
-      "engine": "YMEngine",
+      "engine": "engines/YMFMEngine",
       "chip": "OPM",
       "index": 0,
       "pan": 0

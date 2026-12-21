@@ -88,8 +88,8 @@ FITOM のプロファイルの `hw_plugins[].profile` に書き、`HWPlugin_Init
 
 ```json
 [
-  { "type": "FMHWIF", "engine": "YMEngine", "chip": "OPM",  "index": 0 },
-  { "type": "FMHWIF", "engine": "YMEngine", "chip": "OPNA", "index": 1 }
+  { "type": "FMHWIF", "engine": "engines/YMFMEngine", "chip": "OPM",  "index": 0 },
+  { "type": "FMHWIF", "engine": "engines/YMFMEngine", "chip": "OPNA", "index": 1 }
 ]
 ```
 

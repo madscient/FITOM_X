@@ -117,7 +117,7 @@ FITOM_Xは、実機のチップもエミュレータも、同じ形式のHWプ�
 ```json
 "devices": [
   { "if": "HW", "label": "OPM", "plugin": "FitomEmuIF",
-    "type": "FMHWIF", "engine": "YMEngine", "chip": "OPM", "index": 0, "pan": 0 },
+    "type": "FMHWIF", "engine": "engines/YMFMEngine", "chip": "OPM", "index": 0, "pan": 0 },
   { "if": "HW", "label": "OPNA (SPFM)", "plugin": "FitomHwIF",
     "chip": "OPNA", "type": "SPFM_TOWER", "port": "COM3", "slot": 0, "pan": 0 }
 ]
@@ -166,10 +166,10 @@ OPLL/OPL/PSG系のように、チップ自体がモノラル出力しか持た�
 ```json
 "devices": [
   { "if": "HW", "label": "OPLL", "plugin": "FitomEmuIF", "type": "FMHWIF",
-    "engine": "YMEngine", "chip": "OPLL", "index": 0,
+    "engine": "engines/YMFMEngine", "chip": "OPLL", "index": 0,
     "pan": 1, "rhythm_mode": true, "stereo_pair": true },
   { "if": "HW", "label": "OPLL", "plugin": "FitomEmuIF", "type": "FMHWIF",
-    "engine": "YMEngine", "chip": "OPLL", "index": 1,
+    "engine": "engines/YMFMEngine", "chip": "OPLL", "index": 1,
     "pan": 2, "rhythm_mode": true, "stereo_pair": true }
 ]
 ```
@@ -228,7 +228,7 @@ MIDIチャンネルと音源の対応をプロファイルで固定する項目(
 "part_gains": [
   {
     "plugin": "FitomEmuIF",
-    "params": { "type": "FMHWIF", "engine": "YMEngine", "chip": "OPNA", "index": 0 },
+    "params": { "type": "FMHWIF", "engine": "engines/YMFMEngine", "chip": "OPNA", "index": 0 },
     "gains":  { "SSG": [0.5, 0.5] }
   }
 ]

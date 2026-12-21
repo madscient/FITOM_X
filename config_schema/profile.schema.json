@@ -408,8 +408,8 @@
             "type": "string",
             "description": "[if=HW かつ FitomEmuIF等のFmEngineベースのプラグインを使う場合] そのHWプラグイン自身の設定(例: FitomEmuIFのfmhwif_profile.json)に登録されたFmEngine名。FITOM_X本体はこの値を単にparams_jsonの一部としてプラグインに転送するのみで、自身でFmEngineをロードすることはない。",
             "examples": [
-              "YMEngine",
-              "AYEngine"
+              "engines/YMFMEngine",
+              "engines/DSAemuEngine"
             ]
           },
           "clock": {
@@ -669,7 +669,7 @@
             "examples": [
               {
                 "type": "FMHWIF",
-                "engine": "YMEngine",
+                "engine": "engines/YMFMEngine",
                 "chip": "OPNA",
                 "index": 0
               }
@@ -714,7 +714,7 @@
           "label": "OPM",
           "plugin": "FitomEmuIF",
           "type": "FMHWIF",
-          "engine": "YMEngine",
+          "engine": "engines/YMFMEngine",
           "chip": "OPM",
           "index": 0,
           "pan": 0
@@ -724,7 +724,7 @@
           "label": "OPL3",
           "plugin": "FitomEmuIF",
           "type": "FMHWIF",
-          "engine": "YMEngine",
+          "engine": "engines/YMFMEngine",
           "chip": "OPL3",
           "index": 0,
           "pan": 0
@@ -734,7 +734,7 @@
           "label": "SSG",
           "plugin": "FitomEmuIF",
           "type": "FMHWIF",
-          "engine": "AYEngine",
+          "engine": "engines/DSAemuEngine",
           "chip": "SSG",
           "index": 0,
           "pan": 0
