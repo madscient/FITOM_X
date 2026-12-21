@@ -575,6 +575,64 @@ TEST_CASE("SampleZoneBankRegistry: AWM hw_banks and PCM pcm_banks sharing the sa
     CHECK(std::string(adpcma->get(0).name) == "kick");
 }
 
+TEST_CASE("PatchManager: samplezonebank wave_table_header is loaded, defaulted, "
+          "range-checked and saved", "[patchdata][samplezone]")
+{
+    fs::path dir = fs::temp_directory_path() / "fitom_test_samplezone_header";
+    fs::create_directories(dir);
+
+    auto writeBank = [&](const char* file, const json& header) {
+        json bank = {
+            {"name", "awm ram bank"},
+            {"patches", json::array({
+                {{"prog", 3}, {"name", "ram wave"},
+                 {"zones", json::array({ {{"wave_index", 384}} })}}
+            })}
+        };
+        if (!header.is_null()) bank["wave_table_header"] = header;
+        fs::path p = dir / file;
+        std::ofstream(p) << bank.dump(2);
+        return p;
+    };
+    fitom::PatchManager pm;
+    auto header = [&](int bankNo) {
+        const auto* p = pm.sampleRegistry().resolve(VOICE_PATCH_AWM, bankNo, 3);
+        REQUIRE(p != nullptr);
+        return static_cast<int>(p->waveTableHeader);
+    };
+
+    SECTION("書いた値が音色に届く") {
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("ram.json", 4), 0, VOICE_PATCH_AWM));
+        CHECK(header(0) == 4);
+    }
+    SECTION("省略すると0") {
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("rom.json", nullptr), 0, VOICE_PATCH_AWM));
+        CHECK(header(0) == 0);
+    }
+    SECTION("0-7の外は0として扱う") {
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("over.json", 8), 0, VOICE_PATCH_AWM));
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("under.json", -1), 1, VOICE_PATCH_AWM));
+        CHECK(header(0) == 0);
+        CHECK(header(1) == 0);
+    }
+    SECTION("同じバンク番号へ省略したファイルを重ねると、重ねた音色は0に戻る") {
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("ram.json", 4), 0, VOICE_PATCH_AWM));
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("rom.json", nullptr), 0, VOICE_PATCH_AWM));
+        CHECK(header(0) == 0);
+    }
+    SECTION("書き出して読み直しても残り、0なら書き出さない") {
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("ram.json", 4), 0, VOICE_PATCH_AWM));
+        REQUIRE(pm.loadSampleZoneBankJson(writeBank("rom.json", nullptr), 1, VOICE_PATCH_AWM));
+        const fs::path savedRam = dir / "saved_ram.json", savedRom = dir / "saved_rom.json";
+        REQUIRE(pm.saveSampleZoneBankJson(savedRam, VOICE_PATCH_AWM, 0));
+        REQUIRE(pm.saveSampleZoneBankJson(savedRom, VOICE_PATCH_AWM, 1));
+        REQUIRE(pm.loadSampleZoneBankJson(savedRam, 2, VOICE_PATCH_AWM));
+        CHECK(header(2) == 4);
+        std::ifstream f(savedRom);
+        CHECK_FALSE(json::parse(f).contains("wave_table_header"));
+    }
+}
+
 TEST_CASE("PatchManager: OPLL-family ROM voice accessors for the patch picker",
           "[patchdata][opll]")
 {

@@ -815,6 +815,12 @@ COPL4AWM : CSoundDevice                (YMF278のAWM/PCM部, 24ch)
 OPL4を指定すると、サブデバイスの自動生成で`COPL3`(4OP)+`COPL3_2`(2OP)+`COPL4AWM`の3つに展開される。AWM部はFM部と別の3つ目のレジスタバンク(0x200以降)にあり、オフセット0x200のポートで書く(`docs/design/chip-drivers.md`の「高位バンクのポート」)。音色データはSampleZonePatch。
 
 - **波形番号の書き込み順**: `COPL4AWM::updateVoice()`は、波形番号の上位1bit(reg 0x20+ch bit0)を下位8bit(reg 0x08+ch)より**先に**書く。reg 0x08-0x1Fへの書き込みで波形ヘッダの読み込みが始まり、その時点のreg 0x20+ch bit0と組み合わせて9bitの波形番号が決まるため。逆にすると、前のノートのbit8のまま読み込まれ、256ずれた別の波形が鳴る。エミュレーションコアymfm(`pcm_engine::write()`がreg 0x08-0x1Fへの書き込みで`load_wavetable()`を呼ぶ)と、ALSAの`snd_opl4_note_on()`(`OPL4_REG_F_NUMBER`を`OPL4_REG_TONE_NUMBER`より先に書き、後者に「triggers header loading」とコメントしている)で確かめた
+- **波形384番以降のヘッダ表の位置(reg 0x02 bit4-2)**: 波形番号の下位8bit(reg 0x08+ch)を書く直前に、`COPL4AWM::updateVoice()`が、鳴らすパッチの`waveTableHeader`(バンクファイルの`wave_table_header`)に合わせる。値は512KiB単位で、384番より前の波形では使われない。`init()`で決めないのは、位置が像の作りで決まる値で、バンクごとに違ってよいようにするため。reg 0x02はチップに1つだが、使われるのはヘッダを読み込む時だけなので、位置の違うバンクを混ぜて鳴らせる。控えと同じ値は書かず、384番以降を使わない構成ではreg 0x02に一度も書かない
+  - 値は`SampleZoneBank`が持ち、`SampleZoneBank::set()`が`SampleZonePatch`へ写す。ドライバに渡るのはパッチだけのため
+  - bit1(番地とチップセレクトの対応)は0に固定する。MoonSoundは、bit1=0のときRAMが番地0x200000から並ぶ(openMSXの`MSXMoonSound.cc`の読解。実機では**未検証**)。ymfmはこのビットを見ない。ほかの基板の配線は調べていない
+  - bit0(CPUからのメモリアクセス)も0にする。1の間はヘッダが正しく読まれない(openMSXの`YMF278.cc`の注記による)。RAMへ波形を書くのはHWプラグインの役目で、書き終えたらbit0を0に戻すことを前提にしている
+  - 実チップはヘッダを読み終えるまで時間がかかる。その間に別のチャンネルがreg 0x02を違う値に変えたとき、先の読み込みが影響を受けるかは**未検証**(エミュレータは書いた瞬間に読み終える)
+  - **確認済み**: 純正ROMの像の後ろにRAMの像をつないだ4MiBの像を、`fitom_render`とYMFMEngineで鳴らし、384番の波形がA3・A4・A5とも-0.3セント。`wave_table_header`を省くと鳴らない。回帰テストは`tests/test_soundevice_freq.cpp`と`tests/test_config.cpp`
 - **F-numberとOctaveはAWM専用の式で求める**: 共通の`getFnumberFromHz()`(FM合成のFnum用)は使わない。AWMの再生速度は`step=((0x400|fnum)<<(octave+7))>>2`(ymfm)で、Octave(reg 0x38 bit7-4)は符号付き4bit(-8〜+7)。`COPL4AWM::getFnumber()`は、ALSAの`snd_opl4_update_pitch()`と同じ基準点(note=60・オフセット0で`pitch=60*128=7680`→octave=-3, fnum=0)で計算する
 - **波形ごとの校正値**: ROM波形は、どの音程・音量で収録されているかの情報を持たない。`COPL4AWM::getFnumber()`/`updateVolExp()`は、解決したゾーンの`SampleZone`の`pitchOffset`(100/128セント単位)・`keyScaling`(%)・`toneAttenuate`(加算減衰)・`volumeFactor`(0-254の乗算スケール)を、ALSAの`snd_opl4_update_pitch()`/`snd_opl4_update_volume()`と同じ規約で適用する。値はALSAの`sound/drivers/opl4/yrw801.c`と同じ
 - **固定の音量ブースト**: `volumeFactor`は254未満の値(GMの移植データでは概ね140〜240)が大半で、`totalLevel=127-(127-totalLevel)*volumeFactor/254`だけを適用するとCC#7/CC#11/ベロシティを最大にしてもレジスタ上の最大音量に届かない。ALSAの`opl4_seq.c`の`volume_boost`(既定8)と同じく、`kVolumeBoost=8`を差し引き、上限を`0x7e`(0x7fではない)でクランプする

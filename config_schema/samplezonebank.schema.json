@@ -15,6 +15,13 @@
       "type": "string",
       "description": "バンク名(表示用)。"
     },
+    "wave_table_header": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 7,
+      "default": 0,
+      "description": "OPL4AWM専用。波形384-511のヘッダ表の位置(512KiB単位の番号、YMF278のレジスタ0x02のbit4-2の値)。純正の波形ROMを残し、番地0x200000からのRAMに波形とヘッダ表を足したバンクでは4。省略時は0で、波形0-383のヘッダ表の続き(番地0x1200)から読む。純正ROMのバンクと、波形0-511のヘッダ表を番地0から並べた置き換え用の像のバンクでは省略する。範囲外の値は警告して0として扱う。"
+    },
     "patches": {
       "type": "array",
       "description": "1エントリ=1プログラム番号(prog)ぶんのゾーン列。",
@@ -160,6 +167,19 @@
             { "key_min": 24, "key_max": 24, "wave_index": 203, "name": "Drum note #24" },
             { "key_min": 36, "key_max": 36, "wave_index": 17, "name": "Bass Drum 1" },
             { "key_min": 38, "key_max": 38, "wave_index": 209, "name": "Acoustic Snare" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RAM (0x200000-) に足した波形のバンク",
+      "wave_table_header": 4,
+      "patches": [
+        {
+          "prog": 0,
+          "name": "Sine",
+          "zones": [
+            { "key_min": 0, "key_max": 127, "wave_index": 384 }
           ]
         }
       ]

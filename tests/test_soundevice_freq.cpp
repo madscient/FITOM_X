@@ -801,6 +801,69 @@ TEST_CASE("COPL4AWM writes the wave-number high bit (reg 0x20) before the "
     CHECK((port.regs[reg20] & 0x01) == 1);
 }
 
+// 波形384番以降のヘッダは、reg 0x02 bit4-2(512KiB単位)が指す表から読まれる。
+// 読み込みはreg 0x08+chへの書き込みで始まるので、その時点でreg 0x02が
+// 鳴らすバンクの値になっていなければならない。表の位置4は番地0x200000で、
+// reg 0x02の値は0x10。
+TEST_CASE("COPL4AWM sets the wave table header position (reg 0x02) before "
+          "loading waves 384 and up", "[sounddevice][opl4]")
+{
+    RecordingPort port;
+    OffsetPort awmPort(&port, 0x200);
+    auto dev = createCOPL4AWM(&awmPort, 44100);
+    dev->init();
+
+    auto makePatch = [](uint32_t id, uint16_t waveIndex, uint8_t header) {
+        SampleZonePatch patch;
+        patch.id = id;
+        patch.zones.push_back(SampleZone{0, 127, 0, 127, waveIndex});
+        patch.waveTableHeader = header;
+        return patch;
+    };
+    const SampleZonePatch rom    = makePatch(1, 383, 0); // 0x17F
+    const SampleZonePatch ram    = makePatch(2, 384, 4); // 0x180
+    const SampleZonePatch romTop = makePatch(3, 511, 0); // 0x1FF
+
+    // 鳴らして、波形の読み込みが始まる瞬間のreg 0x02を返す。
+    auto headerAtLoad = [&](const SampleZonePatch& patch, int wave) {
+        const uint8_t ch = dev->allocCh(nullptr, nullptr, 100, nullptr, &patch);
+        REQUIRE(ch != 0xFF);
+        const uint8_t before = port.regs[0x202];
+        port.history.clear();
+        dev->setNoteFine(ch, 60, 0, true);
+        dev->noteOn(ch, 100);
+        uint8_t reg02 = before;
+        int atLoad = -1;
+        for (const auto& [addr, data] : port.history) {
+            if (addr == 0x202) reg02 = data;
+            if (addr == 0x208 + ch && data == (wave & 0xFF)) atLoad = reg02;
+        }
+        REQUIRE((port.regs[0x220 + ch] & 1) == (wave >> 8));
+        return atLoad;
+    };
+    auto writesReg02 = [&] {
+        for (const auto& w : port.history) if (w.first == 0x202) return true;
+        return false;
+    };
+
+    SECTION("384番より前の波形だけなら、reg 0x02に書かない") {
+        CHECK(headerAtLoad(rom, 383) == 0);
+        CHECK_FALSE(writesReg02());
+    }
+    SECTION("表の位置が0なら、384番以降でもreg 0x02は0のまま") {
+        CHECK(headerAtLoad(romTop, 511) == 0);
+        CHECK_FALSE(writesReg02());
+    }
+    SECTION("表の位置が違うバンクを混ぜても、読み込みの時点でそのバンクの値になる") {
+        CHECK(headerAtLoad(ram, 384) == 0x10);
+        CHECK(headerAtLoad(romTop, 511) == 0x00);
+        CHECK(headerAtLoad(ram, 384) == 0x10);
+        // 384番より前の波形は表の位置に関係なく読めるので、書き直さない。
+        CHECK(headerAtLoad(rom, 383) == 0x10);
+        CHECK_FALSE(writesReg02());
+    }
+}
+
 // OPL4 AWMのFnumber/Octaveはymfm(extern/ymfm/src/ymfm_pcm.cpp)の
 // 「符号付き4bit octave(-8〜+7) + 1024〜2047正規化fnum」形式に従う必要が
 // あり、かつ波形ごとの校正値(SampleZone::pitchOffset/keyScaling、ALSAの

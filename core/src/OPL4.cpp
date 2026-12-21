@@ -17,13 +17,16 @@
 namespace fitom {
 
 // ================================================================
-//  COPL4AWM: YMF278 (OPL4) の AWM(PCM)部。YRW801内蔵ROM音色専用。
-//  CSoundDeviceを直接継承する (CAdPcmBaseは継承しない)。ROM音色のみを
-//  扱うため、CAdPcmBaseが提供するユーザーPCMロード機構(loadVoice/
-//  PcmBankRegistry/maxMem等)を一切使わず、恩恵がないため。
+//  COPL4AWM: YMF278 (OPL4) の AWM(PCM)部。
+//  CSoundDeviceを直接継承する (CAdPcmBaseは継承しない)。波形は、番地や
+//  長さを書いたヘッダごとチップのメモリに置かれていて番号だけで選べるため、
+//  CAdPcmBaseが提供するユーザーPCMロード機構(loadVoice/PcmBankRegistry/
+//  maxMem等)を一切使わず、恩恵がないため。
 //
 //
 //  レジスタマップ (YMF278アプリケーションノートによる):
+//    0x02: DeviceID(bit7-5,読み出し専用) | 波形384番以降のヘッダ表の位置(bit4-2,512KiB単位)
+//          | 番地とチップセレクトの対応(bit1) | CPUからのメモリアクセス(bit0)
 //    0x08-0x1F: 波形番号 下位8bit (ch0-23)
 //    0x20-0x37: F_NUMBER下位7bit(bit7-1) | 波形番号bit8(bit0)
 //    0x38-0x4F: Octave(bit7-4) | PseudoReverb(bit3) | F_NUMBER上位3bit(bit2-0)
@@ -41,13 +44,12 @@ namespace fitom {
 //          値は0=最大音量[ymfmのs_mix_scale[0]=0x7fa]〜7=無音の8段階テーブル
 //          からの選択式で、線形の減衰量ではない)
 //
-//  当面はYRW801内蔵ROM音色のみサポート (GM Level1音源として振る舞う)。
 //  音色選択は VOICE_PATCH_AWM 用の SampleZonePatch (プロファイル
 //  config/profiles/opl4awm_yrw801_gm.samplezonebank.json 等からロード)
 //  経由で行う。ChState::samplePatch のキーゾーン (+ベロシティレイヤー)
 //  をノート/ベロシティで線形探索し、該当する SampleZone::waveIndex を
-//  実際のROM波形番号としてレジスタに書く。
-//  ユーザーPCMのロード(loadVoice)は非対応 (ROM専用)。
+//  実際の波形番号としてレジスタに書く。
+//  RAMへの波形の書き込みはHW I/Fプラグインの役目で、ここでは行わない。
 // ================================================================
 class COPL4AWM : public CSoundDevice {
 public:
@@ -146,6 +148,13 @@ protected:
         const SampleZone* zone = s.samplePatch
             ? s.samplePatch->resolveZone(s.lastNote, s.velocity) : nullptr;
         uint16_t waveNum = zone ? zone->waveIndex : 0;
+        // ヘッダ表の位置はチップに1つしか無く、下のreg 0x08の書き込みで始まる
+        // ヘッダの読み込みの時にだけ使われる。鳴らすバンクごとに違ってよいよう、
+        // init()ではなく読み込みの直前に合わせる。bit1は0(番地0x200000から後ろを
+        // 続けて使える対応)、bit0も0(1の間はヘッダが正しく読まれない)にする。
+        if (waveNum >= 384) {
+            setReg(0x02, static_cast<uint8_t>((s.samplePatch->waveTableHeader & 0x07) << 2), false);
+        }
         uint8_t reg20cur = getReg(static_cast<uint16_t>(0x20 + ch)) & 0xFE;
         setReg(static_cast<uint16_t>(0x20 + ch),
                static_cast<uint8_t>(reg20cur | ((waveNum >> 8) & 1)), true);

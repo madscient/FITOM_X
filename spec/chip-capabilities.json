@@ -845,7 +845,8 @@
       "patch_kind": "sample_zone",
       "params": {},
       "sample_zone": {"schema": "config_schema/samplezonebank.schema.json", "pitch_variable": true,
-        "note": "zones[].wave_indexは内蔵ROM波形の番号。pcmbank.jsonからの自動合成は対象外。"}
+        "wave_index_range": [0, 511],
+        "note": "zones[].wave_indexは波形メモリのヘッダ表の番号。純正ROM(YRW801)の音色に、番地0x200000からのRAMに置いた波形384-511を足すバンクは、バンクの一番上のwave_table_headerを4にする(省略時0)。pcmbank.jsonからの自動合成は対象外。"}
     },
     {
       "id": "SSGS_ADPCM",

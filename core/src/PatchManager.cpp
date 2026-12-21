@@ -1381,6 +1381,13 @@ bool PatchManager::loadSampleZoneBankJson(const std::filesystem::path& path,
         if (j.contains("name")) bank.name = j["name"].get<std::string>();
         bank.filename = path.string();
         bank.voicePatchType = voicePatchType;
+        int waveTableHeader = j.value("wave_table_header", 0);
+        if (waveTableHeader < 0 || waveTableHeader > 7) {
+            FITOM_LOG_WARN("SampleZoneBank " << path.filename().string()
+                << ": wave_table_header=" << waveTableHeader << " is out of range (0-7); using 0");
+            waveTableHeader = 0;
+        }
+        bank.waveTableHeader = static_cast<uint8_t>(waveTableHeader);
         if (j.contains("patches") && j["patches"].is_array()) {
             for (auto& entry : j["patches"]) {
                 int prog = entry.value("prog", -1);
@@ -1412,6 +1419,7 @@ bool PatchManager::saveSampleZoneBankJson(const std::filesystem::path& path,
         patches.push_back(pj);
     }
     json out = {{"name", bank->name}, {"patches", patches}};
+    if (bank->waveTableHeader != 0) out["wave_table_header"] = bank->waveTableHeader;
     std::ofstream f(path);
     if (!f) return false;
     f << out.dump(2);

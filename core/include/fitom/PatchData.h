@@ -348,7 +348,7 @@ private:
 //  ResolvedLayer::samplePatch に結果を格納する。
 //
 //  waveIndex の意味はチップ依存の「生値」であり、このスキーマ自体は
-//  解釈しない (OPL4AWMなら内蔵ROMの波形番号、ADPCM系ならPcmBankの
+//  解釈しない (OPL4AWMなら波形メモリの波形番号、ADPCM系ならPcmBankの
 //  エントリ番号(WS値)、というように、各チップドライバのresolveXxx()が
 //  解釈する)。
 // ================================================================
@@ -414,6 +414,10 @@ struct SampleZonePatch {
     char     name[32];        // パッチ名 (UTF-8)
     std::vector<SampleZone> zones;
 
+    // 属するSampleZoneBankのwaveTableHeaderの写し(SampleZoneBank::set()が
+    // 入れる)。ドライバにはバンクではなくパッチだけが渡るため、ここにも持つ。
+    uint8_t waveTableHeader = 0;
+
     SampleZonePatch() noexcept : id(0xFFFFFFFFu) { name[0] = '\0'; }
 
     bool isValid() const noexcept { return id != 0xFFFFFFFFu; }
@@ -444,6 +448,11 @@ struct SampleZoneBank {
     // VoicePatchType (VOICE_PATCH_AWM、ADPCM系の値等) を保持する。
     uint8_t voicePatchType = 0;
 
+    // OPL4AWM専用: 波形384番以降の波形ヘッダ表の位置(512KiB単位の番号0-7、
+    // レジスタ0x02のbit4-2の値)。0=波形0番からの表の続き。
+    // set()がパッチへ写すので、パッチを入れる前に決めること。
+    uint8_t waveTableHeader = 0;
+
     SampleZoneBank() { for (auto& p : patches) p = SampleZonePatch{}; }
 
     const SampleZonePatch& get(int prog) const noexcept {
@@ -452,7 +461,9 @@ struct SampleZoneBank {
         return patches[prog];
     }
     void set(int prog, const SampleZonePatch& p) {
-        if (prog >= 0 && prog < BANK_PROG_SIZE) patches[prog] = p;
+        if (prog < 0 || prog >= BANK_PROG_SIZE) return;
+        patches[prog] = p;
+        patches[prog].waveTableHeader = waveTableHeader;
     }
 };
 
