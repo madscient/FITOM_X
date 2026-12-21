@@ -186,7 +186,7 @@
 **プロファイルを問わないもの**
 - [ ] vcpkgから取ったDear ImGui 1.92.8・GLFW 3.5.1で組んだ`fitom_gui`(GUI)が起動し、表示と操作が前と変わらない。版はサブモジュールのときと同じだが、GLFWは共有ライブラリになり、`glfw3.dll`が実行ファイルの隣に置かれる。ビルドとテストまでは確かめた
 - [ ] システム設定ダイアログの部位ゲインのスライダー(GUI)と、その音。実物のFitomEmuIFと名前指定の部位ゲインに対応したエンジン(YMEngine/DSGemuEngine/DSAemuEngine)を組み合わせて鳴らしたことは無い。`CFITOM`/`FITOMBridge`層(物理チップの添字からポートへの対応とロック)はテストが通っておらず、`HWPlugin_Write`と並行しないことはロックを取る箇所を読んで判断しただけ
-- [ ] 日本語のフォルダに置いたプロファイルで、`fitom_gui`(GUI)が起動し、プロファイル選択画面・ウィンドウタイトル・実行中のプロファイルの切替・パッチエディタの起動が正しく動く。`fitom_render`と`fitom_cli`では、日本語とハングルのフォルダで確かめた。`fitom_gui`は、同じマニフェストが入っていることだけをテストで確かめている
+- [ ] 日本語のフォルダに置いたプロファイルで、`fitom_gui`(GUI)が起動し、プロファイル選択画面・ウィンドウタイトル・実行中のプロファイルの切替・パッチエディタの起動が正しく動く。パッチエディタは、FITOM_patch_editor `3adafeb`以降のビルドで見る(それより前は、日本語名のバンクを読めない)。`fitom_render`と`fitom_cli`では、日本語とハングルのフォルダで確かめた。`fitom_gui`は、同じマニフェストが入っていることだけをテストで確かめている
 - [ ] 名前に日本語を含むMIDIポート(「USB オーディオ デバイス」等)が、MIDIポート設定ダイアログ(GUI)に最後まで表示され、保存したプロファイルから開ける。名前をUnicode版のAPIで取るようにした。英数字だけの名前の列挙は確かめた
 - [ ] SF2直行パスのMIDIモニター表示と、CH設定ダイアログの窓の切替(GUI)
 - [ ] レジスタダンプモニターのスクロールバー、チャンネルレベルメーターの束ねられたチップの表示(GUI。いずれも修正後の再確認)
@@ -282,6 +282,6 @@
 | FITOM_staging | `config_schema/`の写しはFITOM_Xの`8e60629`の版(`b4c8f15`。**確認済み**: 11本とも中身が一致)。FITOM_stagingからの依頼文`docs/plans/request-FITOM_X.md`は、FITOM_staging側で消す約束になっている。`emu_msx2pp`プロファイルは、Y8960の5ブロック(OPLLEX/OPL2EX/SSGEX/SCCEX/OPM)を1個ずつ載せている(10月25日にorigin `ef55367`まで読んで確認) |
 | YMEngine | `e08120b`(2026年12月14日)で、ymfmを上流からフォークのymfm-fix(`b0c1d2a`)に替えた。OPZは実チップの実測とYM2414-LLEに合わせてあり、`COPZ`はこの割り当てで書く(`docs/design/chip-notes.md`「OPM系」)。OPLL系のEG、OPN系のSSG-EG、ADPCM-Bの終端の扱いも変わった(YMEngineの`doc/CHANGELOG.md`)。FM系の音程・発音の有無・音量・チャンネルの再利用・音程の操作は、替える前後のDLLで変わらない(**確認済み**: `tools/render_measure/`の5本。持続音が中心なので、EGとADPCM-Bの終端の違いは測れていない) |
 | FmGenEngine | A4の音程が、出力のサンプルレートによって数セントずれる。`emu_fmgen_opn`のOPN系(7,159,090Hz)で、44.1kHzでは-3.6セント、48kHzでは+5.5セント、96kHzでは-7.6セント(**確認済み**: `tools/render_measure/fm_pitch.py`で測定)。同じドライバ・同じクロック・同じレートのYMFMEngineは±0.1セント以内なので、FITOM_Xの外の問題。**推測**: FmGenEngine(fmgen)のレート変換の丸め。コードは読んでいない |
-| FITOM_patch_editor | コードにOPLLEX/SSGEX/SCCEXが無い。SSGS_ADPCMとSILENCEは手元に写した`chip-capabilities.json`に出てくるだけ |
+| FITOM_patch_editor | Windowsで日本語などのパスを扱えるようにした(`3adafeb`。FITOM_Xと同じマニフェスト。日本語名とハングル名のバンクの読み書きは、FITOM_patch_editorのセッションが走らせて確かめた。GUIは起動していない)。コードにOPLLEX/SSGEX/SCCEXが無い。SSGS_ADPCMとSILENCEは手元に写した`chip-capabilities.json`に出てくるだけ |
 | Y8960_Cartridge | 仕様書`doc/spec/Y8960_Specifications.xlsx`の`e9094fa`(10月26日、v0.9.4)の版に追従済み(**確認済み**: 仕様書の各シートの番地を、設計文書・契約の表とドライバのコードに突き合わせた)。仕様は変更が続いている。仕様書が変わったかは、Y8960_Cartridgeで`git log -1 --format=%h -- doc/spec/Y8960_Specifications.xlsx`が`e9094fa`のままかで分かる。変わっていたら`docs/interfaces/plugin-hwif.md`「Y8960 の拡張レジスタ」と`docs/design/chip-notes.md`「Y8960 の拡張ブロック」を見直す |
 
