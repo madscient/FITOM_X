@@ -753,7 +753,7 @@ DEVICE_ADPCMB        (117) → OPNB/OPNBB (kOPNB_DeltaT)
 
 `DEVICE_ADPCM`(119)は、定数と`CFITOM.cpp`の表(デバイス名・レジスタ空間の大きさ・チャンネル名の接頭辞)には載っているが、担当するチップドライバが無く(`DeviceFactory::create()`は作らない)、プロファイルの`chip`の名前にもサブデバイスの展開にも現れないので、この値のデバイスは作られない。Y8950のADPCM-Bは`DEVICE_ADPCMB_Y8950`。
 
-- **音色データ**: すべてSampleZonePatchを使い、HwPatchの`hwOp[]`は使わない。再生する波形は、ノートとベロシティで選んだゾーンの`SampleZone::waveIndex`(PCMバンクのエントリ番号)で決まる(`SampleZonePatch::resolveZone()`)
+- **音色データ**: すべてSampleZonePatchを使い、HwPatchの`hwOp[]`は使わない。再生する波形は、ノートとベロシティで選んだゾーン(`ChState::sampleZone`)の`SampleZone::waveIndex`(PCMバンクのエントリ番号)で決まる。ゾーンの選び方と、重なったゾーンを全部鳴らす仕組みは`docs/design/patch-resolution.md`の「サンプル系」
 - **音量レジスタの向き**: ADPCM-Bのボリュームと、YMZ280BのTotal Level(reg `$02+ch*4`)はゲインで、値が大きいほど大きい音。`VoiceProcessor::effectiveTL()`はラウドネス空間(0=無音、127=最大)の値なので、反転せずに書く。YMZ280Bのデータシート(英語版・日本語版とも)は「256ステップ」とだけ書いて向きを書いていないので、エミュレータ(MAME由来。出力を`sample*level/256`で求める)に合わせている。ラウドネスはGM2の`40·log10(L/127)`dBの目盛りで、線形のレジスタへそのまま写すとdB上の効きは半分になる。ADPCM-Bも同じ写し方で、両者を揃えている
 - **`CYmDelta`はチップごとに異なる`RegMap`（レジスタアドレス集合）を持つ**：
   `kY8950_DeltaT`(YM3801)/`kOPNA_DeltaT`(YM2608)/`kOPNB_DeltaT`(YM2610/YM2610B)の
@@ -822,7 +822,7 @@ OPL4を指定すると、サブデバイスの自動生成で`COPL3`(4OP)+`COPL3
   - 実チップはヘッダを読み終えるまで時間がかかる。その間に別のチャンネルがreg 0x02を違う値に変えたとき、先の読み込みが影響を受けるかは**未検証**(エミュレータは書いた瞬間に読み終える)
   - **確認済み**: 純正ROMの像の後ろにRAMの像をつないだ4MiBの像を、`fitom_render`とYMFMEngineで鳴らし、384番の波形がA3・A4・A5とも-0.3セント。`wave_table_header`を省くと鳴らない。回帰テストは`tests/test_soundevice_freq.cpp`と`tests/test_config.cpp`
 - **F-numberとOctaveはAWM専用の式で求める**: 共通の`getFnumberFromHz()`(FM合成のFnum用)は使わない。AWMの再生速度は`step=((0x400|fnum)<<(octave+7))>>2`(ymfm)で、Octave(reg 0x38 bit7-4)は符号付き4bit(-8〜+7)。`COPL4AWM::getFnumber()`は、ALSAの`snd_opl4_update_pitch()`と同じ基準点(note=60・オフセット0で`pitch=60*128=7680`→octave=-3, fnum=0)で計算する
-- **波形ごとの校正値**: ROM波形は、どの音程・音量で収録されているかの情報を持たない。`COPL4AWM::getFnumber()`/`updateVolExp()`は、解決したゾーンの`SampleZone`の`pitchOffset`(100/128セント単位)・`keyScaling`(%)・`toneAttenuate`(加算減衰)・`volumeFactor`(0-254の乗算スケール)を、ALSAの`snd_opl4_update_pitch()`/`snd_opl4_update_volume()`と同じ規約で適用する。値はALSAの`sound/drivers/opl4/yrw801.c`と同じ
+- **波形ごとの校正値**: ROM波形は、どの音程・音量で収録されているかの情報を持たない。`COPL4AWM::getFnumber()`/`updateVolExp()`は、鳴らしているゾーン(`ChState::sampleZone`)の`SampleZone`の`pitchOffset`(100/128セント単位)・`keyScaling`(%)・`toneAttenuate`(加算減衰)・`volumeFactor`(0-254の乗算スケール)を、ALSAの`snd_opl4_update_pitch()`/`snd_opl4_update_volume()`と同じ規約で適用する。値はALSAの`sound/drivers/opl4/yrw801.c`と同じ
 - **固定の音量ブースト**: `volumeFactor`は254未満の値(GMの移植データでは概ね140〜240)が大半で、`totalLevel=127-(127-totalLevel)*volumeFactor/254`だけを適用するとCC#7/CC#11/ベロシティを最大にしてもレジスタ上の最大音量に届かない。ALSAの`opl4_seq.c`の`volume_boost`(既定8)と同じく、`kVolumeBoost=8`を差し引き、上限を`0x7e`(0x7fではない)でクランプする
 - **ミキサーレベル(reg 0xF8/0xF9)**: AWM側のレジスタバンクにしか無く、`COPL4AWM::init()`がFM/PCM両方のミキサーレベルを初期化する唯一の経路。値は3bitずつで、線形の減衰量ではなく8段階のテーブルからの選択。index0(最大音量)で初期化する
 - **LevelDirect(reg 0x50 bit0)**: ノートオンの最初の音量設定だけLevelDirect=1(目標値へ即座に合わせる)にし、発音中のCC#7/CC#11の変化はLevelDirect=0(補間)にする(ALSAの`snd_opl4_note_on()`と同じ)。常に0で書くと、チャンネルを再利用したとき直前のノートの音量から目標値まで数十〜百数十msかけて近づくため、短いノートでは音量が立ち上がりきらず、音色も変わって聞こえる。`updateVolExp()`は、reg 0x68のKEYONビット(bit7)が立っていなければノートオン処理中とみなしてLevelDirect=1にする。`ChState::isRunning()`を使わないのは、`CSoundDevice::noteOn()`の中で`s.run()`が実際の`updateKey(true)`より先に実行され、まだKEY ONを送っていない段階で`true`になるため

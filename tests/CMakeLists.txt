@@ -26,6 +26,7 @@ add_executable(fitom_tests
     test_saa1099.cpp
     test_mono_channel.cpp
     test_master_volume.cpp
+    test_sample_zone_layers.cpp
     test_ssgs.cpp
     test_silence_bank.cpp
     test_y8960.cpp

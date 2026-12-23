@@ -405,8 +405,8 @@ struct SampleZone {
     int8_t   swProg    = -1;
 };
 
-// 1プログラムぶんのゾーン列。ノート・ベロシティに応じて↑を線形探索し、
-// 該当するSampleZone::waveIndexを使う (resolveZone())。
+// 1プログラムぶんのゾーン列。ノート・ベロシティに当たるゾーンを全部鳴らす
+// (zoneLayers参照。1つの発音のゾーンはresolveZone()で選ぶ)。
 // zonesは可変長 (プログラムによってゾーン数が異なるため、HwPatchのような
 // 固定長オペレータ配列では表現できない)。
 struct SampleZonePatch {
@@ -422,17 +422,79 @@ struct SampleZonePatch {
 
     bool isValid() const noexcept { return id != 0xFFFFFFFFu; }
 
-    // ノート・ベロシティに一致する最初のゾーンを返す(該当なしなら
-    // zones[0]にフォールバック、zones自体が空ならnullptr)。COPL4AWM/
-    // CAdPcmBase等が共用する。
-    const SampleZone* resolveZone(uint8_t note, uint8_t vel) const noexcept {
+    // ゾーンを、鍵域とベロシティの範囲が互いに重ならない組(重ね)に分けたもの。
+    // ノートとベロシティに当たるゾーンは全部同時に鳴らす。CInstCh/CRhythmChは
+    // 重ねごとにチャンネルを1つ取り、重ねをパッチとしてデバイスへ渡す。重ねの
+    // 中で当たるゾーンは高々1つなので、デバイス側のゾーンの選び方
+    // (resolveZone())は変えなくてよい。ゾーンが重ならないパッチでは空のままで、
+    // パッチそのものを使う。SampleZoneBank::set()がbuildZoneLayers()で作る。
+    std::vector<SampleZonePatch> zoneLayers;
+
+    // ノート・ベロシティに一致する最初のゾーン(無ければnullptr)。
+    const SampleZone* findZone(uint8_t note, uint8_t vel) const noexcept {
         for (const auto& z : zones) {
             if (note >= z.keyMin && note <= z.keyMax &&
                 vel  >= z.velMin && vel  <= z.velMax) {
                 return &z;
             }
         }
+        return nullptr;
+    }
+
+    // ノート・ベロシティに一致する最初のゾーンを返す(該当なしなら
+    // zones[0]にフォールバック、zones自体が空ならnullptr)。COPL4AWM/
+    // CAdPcmBase等が共用する。
+    const SampleZone* resolveZone(uint8_t note, uint8_t vel) const noexcept {
+        if (const SampleZone* z = findZone(note, vel)) return z;
         return zones.empty() ? nullptr : &zones[0];
+    }
+
+    int zoneLayerCount() const noexcept {
+        return zoneLayers.empty() ? 1 : static_cast<int>(zoneLayers.size());
+    }
+
+    // i番目の重ねのうち、このノート・ベロシティで鳴らすもの(鳴らさなければ
+    // nullptr)。どのゾーンにも当たらないときは、0番目としてパッチそのものを
+    // 返し、resolveZone()のフォールバック(最初のゾーン)を1つだけ鳴らす。
+    const SampleZonePatch* soundingLayer(int i, uint8_t note, uint8_t vel) const noexcept {
+        if (zoneLayers.empty()) return (i == 0) ? this : nullptr;
+        if (i < 0 || i >= static_cast<int>(zoneLayers.size())) return nullptr;
+        if (zoneLayers[i].findZone(note, vel)) return &zoneLayers[i];
+        if (i == 0 && !findZone(note, vel)) return this;
+        return nullptr;
+    }
+
+    // 各ゾーンを、それより前のゾーンと重ならない最初の重ねに入れる。重ねの中の
+    // ゾーンの並びは元の並びのまま。重ねの写しには、id・名前・waveTableHeaderも写す。
+    void buildZoneLayers() {
+        zoneLayers.clear();
+        std::vector<int> layerOf(zones.size(), 0);
+        int count = 0;
+        for (size_t i = 0; i < zones.size(); ++i) {
+            int l = 0;
+            for (;; ++l) {
+                bool clash = false;
+                for (size_t j = 0; j < i && !clash; ++j)
+                    clash = (layerOf[j] == l) && zonesOverlap(zones[i], zones[j]);
+                if (!clash) break;
+            }
+            layerOf[i] = l;
+            count = std::max(count, l + 1);
+        }
+        if (count <= 1) return;
+        zoneLayers.resize(static_cast<size_t>(count));
+        for (auto& layer : zoneLayers) {
+            layer.id = id;
+            std::memcpy(layer.name, name, sizeof(name));
+            layer.waveTableHeader = waveTableHeader;
+        }
+        for (size_t i = 0; i < zones.size(); ++i)
+            zoneLayers[static_cast<size_t>(layerOf[i])].zones.push_back(zones[i]);
+    }
+
+    static bool zonesOverlap(const SampleZone& a, const SampleZone& b) noexcept {
+        return a.keyMin <= b.keyMax && b.keyMin <= a.keyMax &&
+               a.velMin <= b.velMax && b.velMin <= a.velMax;
     }
 };
 
@@ -464,6 +526,7 @@ struct SampleZoneBank {
         if (prog < 0 || prog >= BANK_PROG_SIZE) return;
         patches[prog] = p;
         patches[prog].waveTableHeader = waveTableHeader;
+        patches[prog].buildZoneLayers();
     }
 };
 

@@ -176,7 +176,13 @@ resolveTriple(voicePatchType, hwBank, hwProg, ...)
 
 `SampleZoneBankRegistry`は`(voicePatchType, bankNo)`をキーにする(`VoiceGroup`をキーにしない理由は「VoicePatchType と deviceType」節)。
 
-**SampleZonePatchのSwPatch**: `HwPatch`のSwPatchはProgram Change時点(`resolveTriple()`)で解決できるが、`SampleZone`はノートとベロシティでどのゾーンを使うかが決まるので、NoteOn時点(`CInstCh::noteOn`/`CRhythmCh::applyNoteOn`)で`SampleZonePatch::resolveZone(note, vel)`により一致するゾーンを求めてから、そのゾーンの`swBank`/`swProg`を解決する。該当するゾーンが無ければ`zones[0]`を使う。
+**重なったゾーン(重ね)**: ノートとベロシティに当たるゾーンは、全部同時に鳴らす。`SampleZoneBank::set()`が`SampleZonePatch::buildZoneLayers()`で、ゾーンを鍵域とベロシティの範囲が互いに重ならない組(`zoneLayers`、重ね)に分けておく。各ゾーンは、それより前のゾーンと重ならない最初の重ねに入る。`CInstCh::noteOn()`/`CRhythmCh::applyNoteOn()`は、レイヤーごとに重ねを順に見て、このノートで当たるゾーンを持つ重ねごとにデバイスのチャンネルを1つ取り、重ねをSampleZonePatchとして`assignCh()`に渡す。重ねの中で当たるゾーンは高々1つなので、デバイスのゾーンの選び方(`resolveZone()`)は重ねの無いパッチと同じでよい。どのゾーンにも当たらないノートでは、パッチそのものを渡し、`resolveZone()`のフォールバック(最初のゾーン)を1つだけ鳴らす。重なりの無いパッチでは`zoneLayers`は空のままで、パッチそのものを使う。
+- 発音の記録は(レイヤー、重ね)の組で持つ(`CInstCh`は`NoteHist::zoneLayer`、`CRhythmCh`は`LayerSlot::zoneLayer`)。モノの引き継ぎは同じ組の前のノートだけを引き継ぎ、今のノートで当たらなかった重ねの前のノートは離す
+- `CInstCh`の発音の記録は`MAX_NOTE_ENTRIES`(32)件で、ノートの上限`MAX_NOTES`(16。`poly_`とCC#126のMの上限)とは別に数える。1ノートがレイヤーと重ねの数だけ件数を使うため。`CRhythmCh`のノートごとの記録は可変長で、上限を設けない
+- 重ねごとにチャンネルを1つ使うので、YRW801のGMバンクで重ねを持つ46音色は、1ノートでAWMのチャンネルを2つ使う。ALSAの`snd_opl4_note_on()`も当たる領域を全部鳴らすが、2つで打ち切る。FITOM_Xは打ち切らない。レイヤードパッチで音域が重なったレイヤーを全部鳴らすのと揃えるため
+- **鳴らすゾーンはノートオンで決め、発音中は変えない**: `CSoundDevice`が、`assignCh()`と、発音の準備中(`Running`になる前)の`setNoteFine()`で`ChState::sampleZone`を選び、ドライバはそれを読む。発音中の`setNoteFine()`(ピッチベンド・ポルタメント)はゾーンを選び直さず、`updateVoice()`も呼ばない。AWMは波形番号を書くとヘッダの読み込みが起き、鳴っている音が止まる(ymfmはエンベロープを消音に戻す)。ポルタメントでゾーンの境をまたいでも、音程と音量の校正値は鳴っている波形のゾーンのものを使い続ける
+
+**SampleZonePatchのSwPatch**: `HwPatch`のSwPatchはProgram Change時点(`resolveTriple()`)で解決できるが、`SampleZone`はノートとベロシティでどのゾーンを使うかが決まるので、NoteOn時点(`CInstCh::noteOn`/`CRhythmCh::applyNoteOn`)で、重ねごとに(重ねの無いパッチではパッチそのもので)`SampleZonePatch::resolveZone(note, vel)`により一致するゾーンを求めてから、そのゾーンの`swBank`/`swProg`を解決する。該当するゾーンが無ければ`zones[0]`を使う。
 
 `CSoundDevice::assignCh()`の`samplePatch`分岐は、`usesVoiceProcessorForSamplePatch()`(既定false)がtrueのチップでだけ`VoiceProcessor::onNoteOn()`を呼ぶ。
 

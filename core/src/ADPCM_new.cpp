@@ -94,12 +94,10 @@ public:
 
     // ────────────────────────────────────────────────────────────
     // サンプルベース音源系 (VOICE_PATCH_ADPCMB/A/PCMD8) 共通ヘルパー。
-    // ChState::samplePatchのzones[]から、現在のノート・ベロシティに
-    // 一致するSampleZoneを検索する。OPL4AWMと同じ検索ロジック
-    // (該当なしなら最初のゾーンにフォールバック)。
+    // この発音で鳴らすゾーン(ChState::sampleZone。選ぶのはCSoundDevice)。
     // ────────────────────────────────────────────────────────────
     const SampleZone* resolveSampleZone(const ChState& s) const {
-        return s.samplePatch ? s.samplePatch->resolveZone(s.lastNote, s.velocity) : nullptr;
+        return s.sampleZone;
     }
 
     // entries[]のoffset(バイト単位、adpcm_packer出力のstart_offset

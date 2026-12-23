@@ -43,7 +43,7 @@
           "zones": {
             "type": "array",
             "minItems": 1,
-            "description": "キーゾーン列。ノートオン時、先頭から線形探索し、key_min<=note<=key_max かつ vel_min<=velocity<=vel_max を満たす最初のゾーンのwave_indexを使う。該当ゾーンが無ければzones[0]にフォールバックする。",
+            "description": "キーゾーン列。ノートオン時、key_min<=note<=key_max かつ vel_min<=velocity<=vel_max を満たすゾーンを全部同時に鳴らす(範囲が重なったゾーンは、それぞれ音源のチャンネルを1つずつ使う)。該当ゾーンが無ければzones[0]を1つ鳴らす。",
             "items": {
               "type": "object",
               "required": ["wave_index"],

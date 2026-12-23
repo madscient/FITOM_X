@@ -38,6 +38,11 @@ struct ChState {
     //  PatchManagerが所有するSampleZoneBank内の記憶域を指すため、
     //  バンクロード中は寿命が安定している)。
     const SampleZonePatch* samplePatch = nullptr;
+    // samplePatchのうち、この発音で鳴らすゾーン。CSoundDevice::assignCh()と、
+    // 発音の準備中のsetNoteFine()がノートとベロシティから選び、発音中は変えない。
+    // 鳴っている波形は差し替えられないので、音程・音量の校正値もその波形の
+    // ゾーンのものを使い続ける。
+    const SampleZone* sampleZone = nullptr;
     // assignCh() に渡された SwPatch のキャッシュ(値コピー)。hwPatch と
     // 異なりポインタ元(PatchManagerのSwBank)の寿命が短命な呼び出しの
     // 場合もあるため、VoiceProcessor::onVolumeChange() 用に sw/swOp を

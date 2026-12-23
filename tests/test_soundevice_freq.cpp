@@ -1129,6 +1129,65 @@ TEST_CASE("COPL4AWM forceDamp leaves DAMP set with KEYON cleared until the next 
     CHECK((port.regs[reg68] & 0x0F) == 0x09);
 }
 
+// 波形番号(reg 0x08+ch)の書き込みはヘッダの読み込みを起こし、ymfmは鳴っている
+// 音のエンベロープを消音に戻す。発音中のピッチベンドとポルタメント
+// (setNoteFine())では波形番号を書かず、ゾーンも選び直さない。ゾーンの境を
+// またいでも、音程の校正値は鳴っている波形のゾーン(ここでは1つ目)のものを使う。
+// 期待値は、1つ目のゾーンだけを持つパッチで、同じノートを最初から鳴らしたときの
+// レジスタの値。
+TEST_CASE("COPL4AWM does not reload the wave or switch zones while a note sounds",
+          "[sounddevice][opl4]")
+{
+    SampleZone low{};
+    low.keyMin = 0; low.keyMax = 63; low.waveIndex = 44; low.pitchOffset = 100;
+    SampleZone high{};
+    high.keyMin = 64; high.keyMax = 127; high.waveIndex = 304; high.pitchOffset = 900;
+
+    RecordingPort port;
+    OffsetPort awmPort(&port, 0x200);
+    auto dev = createCOPL4AWM(&awmPort, 44100);
+    dev->init();
+    SampleZonePatch patch;
+    patch.id = 1;
+    patch.zones = {low, high};
+
+    uint8_t ch = dev->allocCh(nullptr, nullptr, 100, nullptr, &patch);
+    REQUIRE(ch != 0xFF);
+    dev->setNoteFine(ch, 60, 0, true);
+    dev->noteOn(ch, 100);
+
+    const uint16_t reg08 = static_cast<uint16_t>(0x200 + 0x08 + ch);
+    const uint16_t reg20 = static_cast<uint16_t>(0x200 + 0x20 + ch);
+    const uint16_t reg38 = static_cast<uint16_t>(0x200 + 0x38 + ch);
+    const uint16_t reg68 = static_cast<uint16_t>(0x200 + 0x68 + ch);
+    port.history.clear();
+
+    dev->setNoteFine(ch, 60, 32, true);  // ピッチベンド相当
+    dev->setNoteFine(ch, 70, 0, true);   // ポルタメントで2つ目のゾーンの鍵域へ
+    for (const auto& [addr, data] : port.history) {
+        (void)data;
+        CHECK(addr != reg08);
+    }
+    CHECK((port.regs[reg20] & 0x01) == 0);   // 波形44のbit8のまま
+    CHECK((port.regs[reg68] & 0x80) != 0);
+
+    RecordingPort refPort;
+    OffsetPort refAwm(&refPort, 0x200);
+    auto ref = createCOPL4AWM(&refAwm, 44100);
+    ref->init();
+    SampleZonePatch lowOnly;
+    lowOnly.id = 2;
+    SampleZone all = low;
+    all.keyMax = 127;
+    lowOnly.zones = {all};
+    uint8_t rch = ref->assignCh(ch, nullptr, nullptr, 100, nullptr, &lowOnly);
+    REQUIRE(rch == ch);
+    ref->setNoteFine(rch, 70, 0, true);
+    ref->noteOn(rch, 100);
+    CHECK((port.regs[reg20] & 0xFE) == (refPort.regs[reg20] & 0xFE));
+    CHECK(port.regs[reg38] == refPort.regs[reg38]);
+}
+
 // COPLRhythm::writeOperatorRegs()は、キャリア側のエンベロープ
 // (AR/DR/SL/SR/RR)をVoiceProcessorから読む際、常にop0ではなく実際の
 // オペレータ番号(velOpIdx)を参照しなければならない。HH/SD/TOM/CYMは

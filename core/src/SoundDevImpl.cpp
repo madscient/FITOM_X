@@ -222,6 +222,7 @@ uint8_t CSoundDevice::assignCh(uint8_t ch, IMidiCh* owner, const HwPatch* patch,
     if (patch) {
         s.hwPatch = *patch;
         s.samplePatch = nullptr;
+        s.sampleZone = nullptr;
         // swPatchはChStateにキャッシュしておく(setVolume/setExpressionが
         // 発音中にFmVoiceを再構築してVoiceProcessor::onVolumeChange()を
         // 呼ぶ際に必要。buildVoiceForCh()参照)。
@@ -234,6 +235,7 @@ uint8_t CSoundDevice::assignCh(uint8_t ch, IMidiCh* owner, const HwPatch* patch,
         updateVoice(ch);
     } else if (samplePatch) {
         s.samplePatch = samplePatch;
+        s.sampleZone = samplePatch->resolveZone(s.lastNote, vel);
         s.swPatch = swPatch ? *swPatch : SwPatch();
         // サンプルベース音源系(AWM/ADPCM-B/ADPCM-A/PCMD8)向け。
         // usesVoiceProcessorForSamplePatch()がtrueのチップ(音量計算が
@@ -404,17 +406,16 @@ void CSoundDevice::setNoteFine(uint8_t ch, uint8_t note, int16_t fine, bool upda
     auto& s = chState_[ch];
     s.lastNote = note;
     s.fineFreq  = fine;
-    if (update) {
-        updateFnumber(ch, true);
-        // サンプルベース音源系(SampleZonePatch)は、waveIndex等のゾーン
-        // 依存の状態がupdateVoice()内でs.lastNote基準に解決される。
-        // assignCh()内のupdateVoice()呼び出しは、この関数が呼ばれる前の
-        // 段階(=s.lastNoteがまだ正しいノートに更新されていない段階)で
-        // 実行されるため、正しいノートが確定したこの時点で改めて
-        // 呼び直す必要がある(呼び直さないと、1つ前のノート、初回は0xFFで
-        // ゾーンが決まってしまう)。
-        if (s.samplePatch) updateVoice(ch);
-    }
+    // サンプルベース音源系(SampleZonePatch)のゾーンは、assignCh()の時点では
+    // まだ前のノート(初回は0xFF)で選ばれている。ノートが決まったこの時点で
+    // 選び直して波形を書く。ポルタメントでupdate=falseのノートオンも同じ。
+    // 発音中(ピッチベンド・ポルタメントの途中)は選び直さず、updateVoice()も
+    // 呼ばない。波形番号を書くとヘッダの読み込みが起き、AWMでは鳴っている
+    // 音が止まる(ymfmはエンベロープを消音に戻す)。
+    const bool selectZone = s.samplePatch && !s.isRunning();
+    if (selectZone) s.sampleZone = s.samplePatch->resolveZone(note, s.velocity);
+    if (update) updateFnumber(ch, true);
+    if (selectZone) updateVoice(ch);
 }
 
 void CSoundDevice::setVolume(uint8_t ch, uint8_t vol, bool update)

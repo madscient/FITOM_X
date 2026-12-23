@@ -279,6 +279,9 @@ private:
     // ─── ノート履歴 ────────────────────────────────────────────────
     struct NoteHist {
         uint8_t        layerIdx = 0xFF;
+        // サンプル系のレイヤーで、重なったゾーンのうちどの重ねを鳴らしているか
+        // (SampleZonePatch::zoneLayers の添字)。重ねの無いレイヤーでは0。
+        uint8_t        zoneLayer = 0;
         uint8_t        devCh   = 0xFF;
         // 受信したMIDIノート番号。NoteOffの一致判定に使う。
         uint8_t        note    = 0xFF;
@@ -309,8 +312,12 @@ private:
         uint32_t patchSerial = 0;
         bool isValid() const { return devCh != 0xFF; }
     };
+    // 1チャンネルで同時に鳴らすノートの上限(poly_とCC#126のMの上限)。
     static constexpr int MAX_NOTES = 16;
-    std::array<NoteHist, MAX_NOTES> notes_;
+    // notes_[]の件数。1ノートがレイヤーとサンプル系の重ねの数だけ件数を使うので、
+    // ノートの上限より多く持つ。
+    static constexpr int MAX_NOTE_ENTRIES = 32;
+    std::array<NoteHist, MAX_NOTE_ENTRIES> notes_;
     int timbres_ = 0;   // 現在発音中のレイヤーエントリ数(notes_[]の有効件数)
     uint32_t noteSeq_ = 0;  // enterNote()の発音順を追跡する単調増加カウンタ
     // 次のノートオンから使うHwPatch/SwPatchの選択が変わるたびに増やす
@@ -319,7 +326,7 @@ private:
     uint32_t patchSerial_ = 0;
 
     NoteHist* findNote(uint8_t note, int layerIdx = -1);
-    void enterNote(int layerIdx, uint8_t devCh, uint8_t note, uint8_t devNote,
+    void enterNote(int layerIdx, int zoneLayer, uint8_t devCh, uint8_t note, uint8_t devNote,
                    ISoundDevice* dev, uint32_t seq, int16_t swFineKfs);
 
     // ボイス数上限(voiceLimit_)によるスティール。noteOn()の先頭で、
@@ -578,7 +585,8 @@ public:
 
 private:
     // ─── レイヤー発音単位 ─────────────────────────────────────────
-    // 1 受信ノートが最大 MAX_TONE_LAYERS 本の発音を持つ。
+    // 1 受信ノートが、レイヤーごと(サンプル系で重なったゾーンがあれば、
+    // さらにその重ねごと)に1本ずつ発音を持つ。
     //
     // dev/devCh は「発音管理としてのアクティブ状態」(active) とは独立に、
     // ノートオフ/ゲートタイム満了の後も『直前の発音への参照』として残す。
@@ -595,6 +603,7 @@ private:
         ISoundDevice* dev    = nullptr;
         uint8_t       devCh  = 0xFF;
         uint8_t       layerIdx = 0;
+        uint8_t       zoneLayer = 0;   // SampleZonePatch::zoneLayers の添字
         // 割り当て時の ChState::noteOnSeq。参照がまだ「自分のあの発音」を
         // 指しているかの世代トークンとして使う (isValidRef 参照)。
         uint32_t      noteOnSeq = 0;
@@ -619,8 +628,27 @@ private:
     // ─── ノート発音履歴 ───────────────────────────────────────────
     // noteHist_[midiNote] = そのノートが持つ全レイヤーの発音状態
     struct NoteSlots {
-        std::array<LayerSlot, MAX_TONE_LAYERS> layers;
+        // 件数はレイヤーの数と重ねの数で決まり、上限を設けないので可変長。
+        // 参照を消すときも要素は残し(choke())、空いた要素を使い回す。
+        std::vector<LayerSlot> layers;
         uint16_t gateRem = 0;   // 残りゲートタイム (全レイヤー共通)
+
+        // (レイヤー、重ね)の発音への参照。無ければnullptr。
+        LayerSlot* find(int layerIdx, int zoneLayer) {
+            for (auto& l : layers) {
+                if (l.dev && l.layerIdx == layerIdx && l.zoneLayer == zoneLayer) return &l;
+            }
+            return nullptr;
+        }
+        // (レイヤー、重ね)の発音を記録する要素。既存の参照、空いた要素、
+        // 新しい要素の順に選ぶ。
+        LayerSlot& slotFor(int layerIdx, int zoneLayer) {
+            if (LayerSlot* l = find(layerIdx, zoneLayer)) return *l;
+            for (auto& l : layers) {
+                if (!l.dev) return l;
+            }
+            return layers.emplace_back();
+        }
         bool anyActive() const {
             for (const auto& l : layers) if (l.isActive()) return true;
             return false;

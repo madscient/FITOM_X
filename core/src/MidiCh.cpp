@@ -291,8 +291,8 @@ void CInstCh::noteOn(uint8_t note, uint8_t vel)
         }
         if (transposed < 0 || transposed > 127) continue;
 
-        ISoundDevice* dev = fitom_->getDevice(rl->deviceIndex);
-        if (!dev) continue;
+        ISoundDevice* const layerDev = fitom_->getDevice(rl->deviceIndex);
+        if (!layerDev) continue;
 
         // SysEx(target-type=0x00)によるHwPatchパラメータオーバーライドが
         // このレイヤーで有効なら、rl->hwPatch(音色本来のパラメータ)の
@@ -301,245 +301,274 @@ void CInstCh::noteOn(uint8_t note, uint8_t vel)
         const HwPatch* patch = (hwPatchOverrideActive_[li] && rl->hwPatch)
             ? &hwPatchOverride_[li] : rl->hwPatch;
         // サンプルベース音源系 (VOICE_PATCH_AWM等) の場合のみ非nullptr。
-        // patchとは排他 (PatchManager::resolve()が保証する)。
-        const SampleZonePatch* samplePatch = rl->samplePatch;
+        // patchとは排他 (PatchManager::resolve()が保証する)。ノートとベロシティに
+        // 当たるゾーンが重なっていれば、重ねごとにチャンネルを1つ取って全部鳴らす
+        // (PatchData.hのSampleZonePatch::zoneLayers)。
+        const SampleZonePatch* const layerSample = rl->samplePatch;
+        const int zoneLayerCount = layerSample ? layerSample->zoneLayerCount() : 1;
+        for (int zi = 0; zi < zoneLayerCount; ++zi) {
+            const SampleZonePatch* samplePatch = layerSample
+                ? layerSample->soundingLayer(zi, static_cast<uint8_t>(transposed), vel) : nullptr;
+            if (layerSample && !samplePatch) continue;
+            ISoundDevice* dev = layerDev;
 
-        // NRPN 96,2/96,3(パフォーマンスバンク/プログラムセレクト)が
-        // 有効なら、HwPatch本来の参照先(rl->swPatch)の代わりにこちらを
-        // 基点にする。解決に失敗した場合(バンク/プログラムが存在しない
-        // 等)は、無指定時と同じ扱いとしてrl->swPatchにソフトフォール
-        // バックする(DrumNote::swBank/swProgと同じ規約)。
-        const SwPatch* baseSwPatch = rl->swPatch;
-        // サンプルベース音源系(samplePatch経由)はresolveTriple()が
-        // rl->swPatchを解決しない(Program Change時点ではまだノートが
-        // 分からずゾーンを特定できないため)。ここでノート・ベロシティが
-        // 確定した時点で、実際に一致するゾーン自身のswBank/swProgを
-        // HwPatchの「自身の参照」層と同じ位置づけで解決する
-        // (SampleZone::swBank/swProgのチップ別対応制約は
-        // PatchData.h参照)。
-        if (!baseSwPatch && samplePatch && patchMgr_) {
-            if (const SampleZone* zone = samplePatch->resolveZone(
-                    static_cast<uint8_t>(transposed), vel)) {
-                baseSwPatch = patchMgr_->resolveSwPatch(zone->swBank, zone->swProg);
-            }
-        }
-        if (swBankOverride_ >= 0 && patchMgr_) {
-            const SwPatch* overridden = patchMgr_->resolveSwPatch(swBankOverride_, swProgOverride_);
-            if (overridden) baseSwPatch = overridden;
-        }
-        // SysEx(target-type=0x00, sub-cmd=0x02)によるSwPatchパラメータ
-        // オーバーライドが有効なら、上記までで決まったbaseSwPatchより
-        // 優先する(NRPN96,2/3によるバンク/プログラム丸ごとの差し替え
-        // より、SysExによるフィールド単位の上書きの方が具体的な指定
-        // であるため)。
-        if (swPatchOverrideActive_[li]) {
-            baseSwPatch = &swPatchOverride_[li];
-        }
-
-        // CC#76/78(ソフトウェアLFO Rate/Delay)の演奏時オフセットがあれば、
-        // (上記で決まった)基点となるSwPatchの一時コピーへ焼き込んで
-        // からassignCh/allocChへ渡す。VoiceProcessor::onNoteOn()は
-        // assignCh()の内部で呼ばれるため、この時点で焼き込んでおく
-        // 必要がある(詳細はlfoRateOverride_のコメント参照)。元の
-        // SwPatch(共有パッチデータ)は直接書き換えない。GM2規格の
-        // Sound Controllerに合わせ、音色データの値へ加算するオフセット
-        // として適用する(0=補正なし)。
-        SwPatch overriddenSw{};
-        const SwPatch* effSwPatch = baseSwPatch;
-        if (lfoRateOverride_ != 0 || lfoDelayOverride_ != 0) {
-            if (baseSwPatch) overriddenSw = *baseSwPatch;
-            if (lfoRateOverride_ != 0) {
-                int v = static_cast<int>(overriddenSw.sw.LFR) + lfoRateOverride_;
-                overriddenSw.sw.LFR = static_cast<uint8_t>(std::clamp(v, 0, 127));
-            }
-            if (lfoDelayOverride_ != 0) {
-                int v = static_cast<int>(overriddenSw.sw.LFD) + lfoDelayOverride_;
-                overriddenSw.sw.LFD = static_cast<uint8_t>(std::clamp(v, 0, 127));
-            }
-            effSwPatch = &overriddenSw;
-        }
-
-        // ────────────────────────────────────────────────────────
-        // ハードチャンネル割り当て
-        // ────────────────────────────────────────────────────────
-        // ポルタメントのグライド元候補 (モノ時、同一レイヤーで直前に
-        // 鳴っていたノート番号)。0xFF = 該当なし (このレイヤー初のノート)。
-        uint8_t prevNote = 0xFF;
-
-        uint8_t devCh = 0xFF;
-        // レガートで前のノートのボイスをそのまま引き継いだ(キーオンしない)か。
-        bool tied = false;
-        if (rl->forcedCh >= 0) {
-            // ハードウェア制約による強制チャンネル(ビルトインリズム等)。
-            // 同一レイヤーでは常に同じ値(progChange時に解決・固定済み)
-            // のため、mono_/legatoの「前ノートのチャンネルを奪う」処理は
-            // 不要 — 常にforcedChへ再アサインするだけでよい。phyCh_
-            // (NRPNによるユーザー明示指定)より優先する(理由はCRhythmCh
-            // 側の同種コメント参照)。
-            devCh = dev->assignCh(static_cast<uint8_t>(rl->forcedCh), this, patch,
-                                   vel, effSwPatch, samplePatch);
-        } else if (phyCh_ != 127 && phyCh_ < dev->getChCount()) {
-            devCh = dev->assignCh(phyCh_, this, patch, vel, effSwPatch, samplePatch);
-        } else if (mono_ && timbres_ > 0) {
-            // モノ: 同一レイヤーの前のノートを引き継ぐ。前のノートの
-            // デバイスチャンネルを使い回せるのは、前のノートと同じ音色
-            // (patchSerial)で鳴らすときだけ。音色が変わっていれば前のノートを
-            // 離し、下のallocChWithFallbackで新しい音色のデバイスへ割り当てる
-            // (新しい音色は別のデバイスで鳴ることもある)。
-            for (int hi = 0; hi < MAX_NOTES; ++hi) {
-                auto& h = notes_[hi];
-                if (!h.isValid() || h.layerIdx != li) continue;
-                // ボイススティールで既に別の発音(別MIDIチャンネル等)に
-                // 奪われていれば触らない(所有権が食い違ったまま別ownerの
-                // chを書き換えてしまう)。devCh=0xFFのままにして下の
-                // allocChWithFallback経路にフォールバックさせる。
-                if (h.dev && h.dev->isChOwnedBy(h.devCh, this)) {
-                    // ポルタメント用に記録。ポルタメントが扱うのは
-                    // 実際に鳴っているノート(トランスポーズ適用後)。
-                    prevNote = h.devNote;
-                    if (h.patchSerial != patchSerial_) {
-                        h.dev->noteOff(h.devCh);
-                    } else if (legato_) {
-                        // エンベロープもソフトウェアLFOも前のノートのまま続ける。
-                        dev   = h.dev;
-                        devCh = h.devCh;
-                        tied  = true;
-                    } else {
-                        // assignCh()が前のノートのキーオフと、VoiceProcessorの
-                        // 初期化(ベロシティ感度・ソフトウェアLFOの再始動)を行う。
-                        dev   = h.dev;
-                        devCh = dev->assignCh(h.devCh, this, patch, vel, effSwPatch, samplePatch);
-                    }
+            // NRPN 96,2/96,3(パフォーマンスバンク/プログラムセレクト)が
+            // 有効なら、HwPatch本来の参照先(rl->swPatch)の代わりにこちらを
+            // 基点にする。解決に失敗した場合(バンク/プログラムが存在しない
+            // 等)は、無指定時と同じ扱いとしてrl->swPatchにソフトフォール
+            // バックする(DrumNote::swBank/swProgと同じ規約)。
+            const SwPatch* baseSwPatch = rl->swPatch;
+            // サンプルベース音源系(samplePatch経由)はresolveTriple()が
+            // rl->swPatchを解決しない(Program Change時点ではまだノートが
+            // 分からずゾーンを特定できないため)。ここでノート・ベロシティが
+            // 確定した時点で、実際に一致するゾーン自身のswBank/swProgを
+            // HwPatchの「自身の参照」層と同じ位置づけで解決する
+            // (SampleZone::swBank/swProgのチップ別対応制約は
+            // PatchData.h参照)。
+            if (!baseSwPatch && samplePatch && patchMgr_) {
+                if (const SampleZone* zone = samplePatch->resolveZone(
+                        static_cast<uint8_t>(transposed), vel)) {
+                    baseSwPatch = patchMgr_->resolveSwPatch(zone->swBank, zone->swProg);
                 }
-                leaveNote(hi);
-                break;
             }
-            if (devCh == 0xFF) {
+            if (swBankOverride_ >= 0 && patchMgr_) {
+                const SwPatch* overridden = patchMgr_->resolveSwPatch(swBankOverride_, swProgOverride_);
+                if (overridden) baseSwPatch = overridden;
+            }
+            // SysEx(target-type=0x00, sub-cmd=0x02)によるSwPatchパラメータ
+            // オーバーライドが有効なら、上記までで決まったbaseSwPatchより
+            // 優先する(NRPN96,2/3によるバンク/プログラム丸ごとの差し替え
+            // より、SysExによるフィールド単位の上書きの方が具体的な指定
+            // であるため)。
+            if (swPatchOverrideActive_[li]) {
+                baseSwPatch = &swPatchOverride_[li];
+            }
+
+            // CC#76/78(ソフトウェアLFO Rate/Delay)の演奏時オフセットがあれば、
+            // (上記で決まった)基点となるSwPatchの一時コピーへ焼き込んで
+            // からassignCh/allocChへ渡す。VoiceProcessor::onNoteOn()は
+            // assignCh()の内部で呼ばれるため、この時点で焼き込んでおく
+            // 必要がある(詳細はlfoRateOverride_のコメント参照)。元の
+            // SwPatch(共有パッチデータ)は直接書き換えない。GM2規格の
+            // Sound Controllerに合わせ、音色データの値へ加算するオフセット
+            // として適用する(0=補正なし)。
+            SwPatch overriddenSw{};
+            const SwPatch* effSwPatch = baseSwPatch;
+            if (lfoRateOverride_ != 0 || lfoDelayOverride_ != 0) {
+                if (baseSwPatch) overriddenSw = *baseSwPatch;
+                if (lfoRateOverride_ != 0) {
+                    int v = static_cast<int>(overriddenSw.sw.LFR) + lfoRateOverride_;
+                    overriddenSw.sw.LFR = static_cast<uint8_t>(std::clamp(v, 0, 127));
+                }
+                if (lfoDelayOverride_ != 0) {
+                    int v = static_cast<int>(overriddenSw.sw.LFD) + lfoDelayOverride_;
+                    overriddenSw.sw.LFD = static_cast<uint8_t>(std::clamp(v, 0, 127));
+                }
+                effSwPatch = &overriddenSw;
+            }
+
+            // ────────────────────────────────────────────────────────
+            // ハードチャンネル割り当て
+            // ────────────────────────────────────────────────────────
+            // ポルタメントのグライド元候補 (モノ時、同一レイヤーで直前に
+            // 鳴っていたノート番号)。0xFF = 該当なし (このレイヤー初のノート)。
+            uint8_t prevNote = 0xFF;
+
+            uint8_t devCh = 0xFF;
+            // レガートで前のノートのボイスをそのまま引き継いだ(キーオンしない)か。
+            bool tied = false;
+            if (rl->forcedCh >= 0) {
+                // ハードウェア制約による強制チャンネル(ビルトインリズム等)。
+                // 同一レイヤーでは常に同じ値(progChange時に解決・固定済み)
+                // のため、mono_/legatoの「前ノートのチャンネルを奪う」処理は
+                // 不要 — 常にforcedChへ再アサインするだけでよい。phyCh_
+                // (NRPNによるユーザー明示指定)より優先する(理由はCRhythmCh
+                // 側の同種コメント参照)。
+                devCh = dev->assignCh(static_cast<uint8_t>(rl->forcedCh), this, patch,
+                                       vel, effSwPatch, samplePatch);
+            } else if (phyCh_ != 127 && phyCh_ < dev->getChCount()) {
+                devCh = dev->assignCh(phyCh_, this, patch, vel, effSwPatch, samplePatch);
+            } else if (mono_ && timbres_ > 0) {
+                // モノ: 同一レイヤーの前のノートを引き継ぐ。前のノートの
+                // デバイスチャンネルを使い回せるのは、前のノートと同じ音色
+                // (patchSerial)で鳴らすときだけ。音色が変わっていれば前のノートを
+                // 離し、下のallocChWithFallbackで新しい音色のデバイスへ割り当てる
+                // (新しい音色は別のデバイスで鳴ることもある)。
+                for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
+                    auto& h = notes_[hi];
+                    if (!h.isValid() || h.layerIdx != li || h.zoneLayer != zi) continue;
+                    // ボイススティールで既に別の発音(別MIDIチャンネル等)に
+                    // 奪われていれば触らない(所有権が食い違ったまま別ownerの
+                    // chを書き換えてしまう)。devCh=0xFFのままにして下の
+                    // allocChWithFallback経路にフォールバックさせる。
+                    if (h.dev && h.dev->isChOwnedBy(h.devCh, this)) {
+                        // ポルタメント用に記録。ポルタメントが扱うのは
+                        // 実際に鳴っているノート(トランスポーズ適用後)。
+                        prevNote = h.devNote;
+                        if (h.patchSerial != patchSerial_) {
+                            h.dev->noteOff(h.devCh);
+                        } else if (legato_) {
+                            // エンベロープもソフトウェアLFOも前のノートのまま続ける。
+                            dev   = h.dev;
+                            devCh = h.devCh;
+                            tied  = true;
+                        } else {
+                            // assignCh()が前のノートのキーオフと、VoiceProcessorの
+                            // 初期化(ベロシティ感度・ソフトウェアLFOの再始動)を行う。
+                            dev   = h.dev;
+                            devCh = dev->assignCh(h.devCh, this, patch, vel, effSwPatch, samplePatch);
+                        }
+                    }
+                    leaveNote(hi);
+                    break;
+                }
+                if (devCh == 0xFF) {
+                    auto [handoffDev, handoffCh] = allocChWithFallback(
+                        fitom_, dev, rl, this, patch, vel, effSwPatch, samplePatch);
+                    dev = handoffDev;
+                    devCh = handoffCh;
+                }
+            } else {
                 auto [handoffDev, handoffCh] = allocChWithFallback(
                     fitom_, dev, rl, this, patch, vel, effSwPatch, samplePatch);
                 dev = handoffDev;
                 devCh = handoffCh;
             }
-        } else {
-            auto [handoffDev, handoffCh] = allocChWithFallback(
-                fitom_, dev, rl, this, patch, vel, effSwPatch, samplePatch);
-            dev = handoffDev;
-            devCh = handoffCh;
-        }
 
-        if (devCh == 0xFF) {
-            FITOM_LOG_DEBUG("CInstCh ch=" << (int)ch_
-                << " layer=" << li << ": no device ch available");
-            continue;
-        }
-
-        // ────────────────────────────────────────────────────────
-        // コントローラ状態を適用
-        // ────────────────────────────────────────────────────────
-
-        // ボリューム・エクスプレッション (レイヤーのオフセット加味。
-        // NRPN97,*で個別上書きされていればそちらを使う)
-        const int8_t effVolumeOffset = lov.volumeOffsetActive ? lov.volumeOffset : rl->layer->volumeOffset;
-        int adjVol = static_cast<int>(volume_) + effVolumeOffset;
-        adjVol = std::clamp(adjVol, 0, 127);
-        dev->setVolume(devCh, static_cast<uint8_t>(adjVol), false);
-        dev->setExpression(devCh, expression_, false);
-        dev->setSustain(devCh, sustain_, false);
-
-        // パン (レイヤーオフセット加味, -64..+63 に正規化。同上)
-        const int8_t effPanOffset = lov.panOffsetActive ? lov.panOffset : rl->layer->panOffset;
-        int adjPan = static_cast<int>(panpot_) - 64 + effPanOffset;
-        adjPan = std::clamp(adjPan, -64, 63);
-        dev->setPanpot(devCh, static_cast<int8_t>(adjPan), false);
-
-        // HW LFO(CC#14/#15由来のhwLfoDepth_/hwLfoRate_)。有効/無効自体は
-        // CCではなく、このノートが今まさに使うボイス自身のAMS/PMS値で
-        // 決まる(デバイス側のenablePM/enableAM実装がAMS/PMS=0なら実質
-        // 無効果になる)。
-        dev->enablePM(devCh, true);
-        dev->enableAM(devCh, true);
-        dev->setLFODepth(devCh, hwLfoDepth_);
-        dev->setLFORate(devCh, hwLfoRate_);
-
-        // ソフトウェアLFO Depth(CC#77)。このデバイスチャンネルを直前に
-        // 使っていた別のMIDIチャンネル/ノートのオフセット値が
-        // 残っていないよう、補正なし(0)の場合も含め毎ノート
-        // 必ず送る。
-        dev->setLfoDepthOverride(devCh, lfoDepthOverrideCents_);
-
-        // CC#1駆動ソフトウェアLFO(pmDepth_)。このデバイスチャンネルを
-        // 直前に使っていた別のMIDIチャンネル/ノートのCC#1値が
-        // VoiceProcessor::cc1Value_ に残留していると、LFR=0の音色で
-        // このチャンネルが一度もCC#1を送っていなくてもソフトLFOが
-        // 誤って起動してしまう(VoiceProcessor::onNoteOn参照)。CC#77と
-        // 同様、毎ノート必ず現在値を送って残留を上書きする。
-        dev->setCC1Modulation(devCh, pmDepth_, modDepthRange_);
-
-        // ────────────────────────────────────────────────────────
-        // ポルタメント (モノフォニックチャンネル専用)
-        // ────────────────────────────────────────────────────────
-        // ポリフォニックチャンネルでは常に無効。ポルタメント状態は
-        // CInstCh に1つしかなく、複数ノート (和音) に同じグライドを
-        // 適用すると和音が崩れるため、mono_ == true のときのみ動作する。
-        const bool portaActive = mono_ && portamento_.isEnabled();
-
-        if (portaActive) {
-            if (portaSourceNote_ != 0xFF) {
-                // CC#84 で明示指定されたノートからグライド開始 (one-shot)
-                portamento_.setSource(portaSourceNote_);
-                portaSourceNote_ = 0xFF;
-            } else if (prevNote == 0xFF) {
-                // このチャンネルで最初のノート: グライド元がないので
-                // 現在地 (=目標そのもの) から開始し、実質グライドなしにする。
-                portamento_.setSource(static_cast<uint8_t>(transposed));
+            if (devCh == 0xFF) {
+                FITOM_LOG_DEBUG("CInstCh ch=" << (int)ch_
+                    << " layer=" << li << ": no device ch available");
+                continue;
             }
-            // それ以外 (prevNote が有効): setSource() を呼ばない。
-            // PortaCtrl::current_ は前回のグライドの実際の到達点を
-            // 保持しているため、そこから連続的に新しい目標へ滑らせる。
-            portamento_.start(static_cast<uint8_t>(transposed));
-        } else {
-            // ポリフォニック、またはポルタメント無効:
-            // 進行中のグライド状態が残っていても使わない。
-            portaSourceNote_ = 0xFF; // one-shot は消費扱いにする
+
+            // ────────────────────────────────────────────────────────
+            // コントローラ状態を適用
+            // ────────────────────────────────────────────────────────
+
+            // ボリューム・エクスプレッション (レイヤーのオフセット加味。
+            // NRPN97,*で個別上書きされていればそちらを使う)
+            const int8_t effVolumeOffset = lov.volumeOffsetActive ? lov.volumeOffset : rl->layer->volumeOffset;
+            int adjVol = static_cast<int>(volume_) + effVolumeOffset;
+            adjVol = std::clamp(adjVol, 0, 127);
+            dev->setVolume(devCh, static_cast<uint8_t>(adjVol), false);
+            dev->setExpression(devCh, expression_, false);
+            dev->setSustain(devCh, sustain_, false);
+
+            // パン (レイヤーオフセット加味, -64..+63 に正規化。同上)
+            const int8_t effPanOffset = lov.panOffsetActive ? lov.panOffset : rl->layer->panOffset;
+            int adjPan = static_cast<int>(panpot_) - 64 + effPanOffset;
+            adjPan = std::clamp(adjPan, -64, 63);
+            dev->setPanpot(devCh, static_cast<int8_t>(adjPan), false);
+
+            // HW LFO(CC#14/#15由来のhwLfoDepth_/hwLfoRate_)。有効/無効自体は
+            // CCではなく、このノートが今まさに使うボイス自身のAMS/PMS値で
+            // 決まる(デバイス側のenablePM/enableAM実装がAMS/PMS=0なら実質
+            // 無効果になる)。
+            dev->enablePM(devCh, true);
+            dev->enableAM(devCh, true);
+            dev->setLFODepth(devCh, hwLfoDepth_);
+            dev->setLFORate(devCh, hwLfoRate_);
+
+            // ソフトウェアLFO Depth(CC#77)。このデバイスチャンネルを直前に
+            // 使っていた別のMIDIチャンネル/ノートのオフセット値が
+            // 残っていないよう、補正なし(0)の場合も含め毎ノート
+            // 必ず送る。
+            dev->setLfoDepthOverride(devCh, lfoDepthOverrideCents_);
+
+            // CC#1駆動ソフトウェアLFO(pmDepth_)。このデバイスチャンネルを
+            // 直前に使っていた別のMIDIチャンネル/ノートのCC#1値が
+            // VoiceProcessor::cc1Value_ に残留していると、LFR=0の音色で
+            // このチャンネルが一度もCC#1を送っていなくてもソフトLFOが
+            // 誤って起動してしまう(VoiceProcessor::onNoteOn参照)。CC#77と
+            // 同様、毎ノート必ず現在値を送って残留を上書きする。
+            dev->setCC1Modulation(devCh, pmDepth_, modDepthRange_);
+
+            // ────────────────────────────────────────────────────────
+            // ポルタメント (モノフォニックチャンネル専用)
+            // ────────────────────────────────────────────────────────
+            // ポリフォニックチャンネルでは常に無効。ポルタメント状態は
+            // CInstCh に1つしかなく、複数ノート (和音) に同じグライドを
+            // 適用すると和音が崩れるため、mono_ == true のときのみ動作する。
+            const bool portaActive = mono_ && portamento_.isEnabled();
+
+            if (portaActive) {
+                if (portaSourceNote_ != 0xFF) {
+                    // CC#84 で明示指定されたノートからグライド開始 (one-shot)
+                    portamento_.setSource(portaSourceNote_);
+                    portaSourceNote_ = 0xFF;
+                } else if (prevNote == 0xFF) {
+                    // このチャンネルで最初のノート: グライド元がないので
+                    // 現在地 (=目標そのもの) から開始し、実質グライドなしにする。
+                    portamento_.setSource(static_cast<uint8_t>(transposed));
+                }
+                // それ以外 (prevNote が有効): setSource() を呼ばない。
+                // PortaCtrl::current_ は前回のグライドの実際の到達点を
+                // 保持しているため、そこから連続的に新しい目標へ滑らせる。
+                portamento_.start(static_cast<uint8_t>(transposed));
+            } else {
+                // ポリフォニック、またはポルタメント無効:
+                // 進行中のグライド状態が残っていても使わない。
+                portaSourceNote_ = 0xFF; // one-shot は消費扱いにする
+            }
+
+            // ピッチ (ベンド + チューニング + ポルタメント)
+            //
+            // portaActive の場合、上の portamento_.start() で isRunning()==true に
+            // なっているため、ここでは即座に書き込まず timerCallback の
+            // portamento_.update() に滑らかな追従を任せる。
+            // SwPatch.fineTransposeのセント端数部分をkfs単位に変換
+            // (fineFreq = 64kfs/半音)。noteOn以降の再計算でも使えるよう
+            // NoteHistへ保存する(enterNote参照)。
+            const int16_t swFineKfs = static_cast<int16_t>(swTransposeFineCents * 64 / 100);
+
+            int16_t fine = 0; // kfs単位 (1半音=64ステップ、docs/design/terminology.md参照)
+            if (!portaActive) {
+                // ピッチベンド + RPN#1ファインチューニング + RPN#2コース
+                // チューニングはapplyPitchBendToAll()と共通の実装を使う
+                // (別々に計算すると、発音直後と「その後CC/ベンドを
+                //  受けた後」でピッチが食い違う)。
+                fine = static_cast<int16_t>(
+                    commonFineKfs()
+                    + scaleTuningKfs(static_cast<uint8_t>(transposed))
+                    + swFineKfs);
+            }
+            dev->setNoteFine(devCh, static_cast<uint8_t>(transposed), fine, !portaActive);
+
+            // SwPatch(パフォーマンスパッチ)は、上記のassignCh/allocChWithFallback
+            // 呼び出し時に直接渡し済み。
+
+            // NoteOn
+            if (!tied) {
+                // 通常の NoteOn: エンベロープを再トリガーする
+                dev->noteOn(devCh, vel);
+            } else {
+                // レガート: エンベロープは維持したまま、ベロシティのみ更新する
+                // (ピッチは上記の setNoteFine / ポルタメントで既に反映済み)
+                dev->setVelocity(devCh, vel);
+            }
+
+            enterNote(li, zi, devCh, note, static_cast<uint8_t>(transposed), dev, thisSeq, swFineKfs);
         }
 
-        // ピッチ (ベンド + チューニング + ポルタメント)
-        //
-        // portaActive の場合、上の portamento_.start() で isRunning()==true に
-        // なっているため、ここでは即座に書き込まず timerCallback の
-        // portamento_.update() に滑らかな追従を任せる。
-        // SwPatch.fineTransposeのセント端数部分をkfs単位に変換
-        // (fineFreq = 64kfs/半音)。noteOn以降の再計算でも使えるよう
-        // NoteHistへ保存する(enterNote参照)。
-        const int16_t swFineKfs = static_cast<int16_t>(swTransposeFineCents * 64 / 100);
-
-        int16_t fine = 0; // kfs単位 (1半音=64ステップ、docs/design/terminology.md参照)
-        if (!portaActive) {
-            // ピッチベンド + RPN#1ファインチューニング + RPN#2コース
-            // チューニングはapplyPitchBendToAll()と共通の実装を使う
-            // (別々に計算すると、発音直後と「その後CC/ベンドを
-            //  受けた後」でピッチが食い違う)。
-            fine = static_cast<int16_t>(
-                commonFineKfs()
-                + scaleTuningKfs(static_cast<uint8_t>(transposed))
-                + swFineKfs);
+        // モノ: 前のノートの重ねのうち、今のノートで引き継がなかったものを離す
+        // (前のノートより今のノートの方が、当たるゾーンが少ないとき)。今のノートが
+        // 同じチャンネルを取り直していれば(チャンネルの明示指定)、止めずに記録だけ消す。
+        if (mono_) {
+            for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
+                auto& h = notes_[hi];
+                if (!h.isValid() || h.layerIdx != li || h.seq == thisSeq) continue;
+                if (zoneLayerCount <= 1 && h.zoneLayer == 0) continue;
+                bool reused = false;
+                for (const auto& n : notes_) {
+                    if (n.isValid() && n.seq == thisSeq && n.dev == h.dev && n.devCh == h.devCh) {
+                        reused = true;
+                        break;
+                    }
+                }
+                if (!reused && h.dev && h.dev->isChOwnedBy(h.devCh, this)) h.dev->noteOff(h.devCh);
+                leaveNote(hi);
+            }
         }
-        dev->setNoteFine(devCh, static_cast<uint8_t>(transposed), fine, !portaActive);
-
-        // SwPatch(パフォーマンスパッチ)は、上記のassignCh/allocChWithFallback
-        // 呼び出し時に直接渡し済み。
-
-        // NoteOn
-        if (!tied) {
-            // 通常の NoteOn: エンベロープを再トリガーする
-            dev->noteOn(devCh, vel);
-        } else {
-            // レガート: エンベロープは維持したまま、ベロシティのみ更新する
-            // (ピッチは上記の setNoteFine / ポルタメントで既に反映済み)
-            dev->setVelocity(devCh, vel);
-        }
-
-        enterNote(li, devCh, note, static_cast<uint8_t>(transposed), dev, thisSeq, swFineKfs);
     }
 }
 
@@ -555,7 +584,7 @@ void CInstCh::noteOff(uint8_t note)
     // leaveNote()/enterNote()でnotes_[]のnote番号を差し替え済みのため、
     // 奪われた古いノート番号のnoteOff()が後から来ても下のh.note!=noteの
     // 一致判定で自然に無視される。よってここで特別扱いする必要はない。
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid()) continue;
         if (note != 0xFF && h.note != note) continue;
@@ -587,7 +616,7 @@ void CInstCh::noteOff(uint8_t note)
 // ----------------------------------------------------------------
 void CInstCh::allNoteOff()
 {
-    for (int hi = MAX_NOTES - 1; hi >= 0; --hi) {
+    for (int hi = MAX_NOTE_ENTRIES - 1; hi >= 0; --hi) {
         auto& h = notes_[hi];
         if (!h.isValid()) continue;
         // ボイススティールで devCh が別の発音に再利用されていないか確認
@@ -606,7 +635,7 @@ void CInstCh::allNoteOff()
 // allNoteOff (CC#123) より速く無音になる。
 void CInstCh::allSoundOff()
 {
-    for (int hi = MAX_NOTES - 1; hi >= 0; --hi) {
+    for (int hi = MAX_NOTE_ENTRIES - 1; hi >= 0; --hi) {
         auto& h = notes_[hi];
         if (!h.isValid()) continue;
         // ボイススティールで devCh が別の発音に再利用されていないか確認
@@ -643,7 +672,7 @@ void CInstCh::resetAllCtrl()
     lfoRateOverride_  = 0; // オフセット解除(補正なし)
     lfoDelayOverride_ = 0;
     lfoDepthOverrideCents_ = 0;
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (h.isValid() && h.dev) h.dev->setLfoDepthOverride(h.devCh, lfoDepthOverrideCents_);
     }
@@ -681,7 +710,7 @@ void CInstCh::setPitchBend(uint16_t pb)
 void CInstCh::setSustain(uint8_t sus)
 {
     sustain_ = (sus >= 64);
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (h.isValid() && h.dev) h.dev->setSustain(h.devCh, sustain_);
     }
@@ -693,7 +722,7 @@ void CInstCh::setModulation(uint8_t dep)
 
     // 発音中の全チャンネルに CC#1 変化を通知
     // LFR=0 の音色のみ反映される（VoiceProcessor::setCC1Modulation 内で判定）
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.dev) continue;
         // devCh の VoiceProcessor に CC#1 値を通知
@@ -762,7 +791,7 @@ void CInstCh::setSostenuto(bool sos)
 // sostenutoHeld フラグだけ落とし、通常の NoteOff 待ちに戻す。
 void CInstCh::releaseSostenutoNotes()
 {
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.sostenutoHeld) continue;
 
@@ -836,7 +865,7 @@ void CInstCh::setRPNRegister(uint16_t reg, uint16_t val)
         const uint8_t cents = static_cast<uint8_t>(val >> 7);
         modDepthRange_ = static_cast<int16_t>(cents * 64 / 100);
         // 発音中チャンネルに即時反映
-        for (int hi = 0; hi < MAX_NOTES; ++hi) {
+        for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
             auto& h = notes_[hi];
             if (!h.isValid() || !h.dev) continue;
             h.dev->setCC1Modulation(h.devCh, pmDepth_, modDepthRange_);
@@ -1100,7 +1129,7 @@ void CInstCh::timerCallback(uint32_t tick)
         // (スケールチューニング/SwPatchの端数)を加算する。
         const int16_t commonFine = commonFineKfs();
         const uint8_t portaNote  = portamento_.getCurrentNote();
-        for (int hi = 0; hi < MAX_NOTES; ++hi) {
+        for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
             auto& h = notes_[hi];
             if (!h.isValid() || !h.dev) continue;
             int16_t fine = static_cast<int16_t>(
@@ -1122,7 +1151,7 @@ void CInstCh::midiClockCallback(uint32_t /*tick*/)
 
 uint8_t CInstCh::getLastNote() const
 {
-    for (int hi = MAX_NOTES - 1; hi >= 0; --hi) {
+    for (int hi = MAX_NOTE_ENTRIES - 1; hi >= 0; --hi) {
         if (notes_[hi].isValid()) return notes_[hi].note;
     }
     return 0xFF;
@@ -1130,7 +1159,7 @@ uint8_t CInstCh::getLastNote() const
 
 uint8_t CInstCh::getLastDeviceIndex() const
 {
-    for (int hi = MAX_NOTES - 1; hi >= 0; --hi) {
+    for (int hi = MAX_NOTE_ENTRIES - 1; hi >= 0; --hi) {
         if (!notes_[hi].isValid()) continue;
         const auto* layer = resolver_.layer(notes_[hi].layerIdx);
         if (layer) return static_cast<uint8_t>(layer->deviceIndex);
@@ -1140,7 +1169,7 @@ uint8_t CInstCh::getLastDeviceIndex() const
 
 uint8_t CInstCh::getLastDevCh() const
 {
-    for (int hi = MAX_NOTES - 1; hi >= 0; --hi) {
+    for (int hi = MAX_NOTE_ENTRIES - 1; hi >= 0; --hi) {
         if (notes_[hi].isValid()) return notes_[hi].devCh;
     }
     return 0xFF;
@@ -1191,13 +1220,14 @@ CInstCh::NoteHist* CInstCh::findNote(uint8_t note, int layerIdx)
     return nullptr;
 }
 
-void CInstCh::enterNote(int layerIdx, uint8_t devCh, uint8_t note, uint8_t devNote,
+void CInstCh::enterNote(int layerIdx, int zoneLayer, uint8_t devCh, uint8_t note, uint8_t devNote,
                         ISoundDevice* dev, uint32_t seq, int16_t swFineKfs)
 {
     // 空きスロットを探す
     for (auto& h : notes_) {
         if (!h.isValid()) {
             h.layerIdx  = static_cast<uint8_t>(layerIdx);
+            h.zoneLayer = static_cast<uint8_t>(zoneLayer);
             h.devCh     = devCh;
             h.note      = note;
             h.devNote   = devNote;
@@ -1209,7 +1239,7 @@ void CInstCh::enterNote(int layerIdx, uint8_t devCh, uint8_t note, uint8_t devNo
             return;
         }
     }
-    // 空きなし(MAX_NOTES件全て使用中): stealOldestNoteIfNeeded()が
+    // 空きなし(MAX_NOTE_ENTRIES件全て使用中): stealOldestNoteIfNeeded()が
     // noteOn()の先頭で毎回ボイス数上限を強制しているため、通常は
     // ここに到達しない。万一到達した場合に備え、最も古いエントリ
     // (notes_[0])が使っていたデバイスチャンネルを正しく解放してから
@@ -1218,6 +1248,7 @@ void CInstCh::enterNote(int layerIdx, uint8_t devCh, uint8_t note, uint8_t devNo
     if (notes_[0].dev && notes_[0].dev->isChOwnedBy(notes_[0].devCh, this))
         notes_[0].dev->noteOff(notes_[0].devCh);
     notes_[0].layerIdx = static_cast<uint8_t>(layerIdx);
+    notes_[0].zoneLayer = static_cast<uint8_t>(zoneLayer);
     notes_[0].devCh    = devCh;
     notes_[0].note     = note;
     notes_[0].devNote  = devNote;
@@ -1238,8 +1269,8 @@ void CInstCh::stealOldestNoteIfNeeded()
 
     // notes_[]はレイヤー単位のエントリのため、note番号ごとにユニークな
     // 1ボイスとして集計し直す(同じnoteの複数レイヤーは同じseqを持つ)。
-    uint8_t  heldNotes[MAX_NOTES];
-    uint32_t heldSeq[MAX_NOTES];
+    uint8_t  heldNotes[MAX_NOTE_ENTRIES];
+    uint32_t heldSeq[MAX_NOTE_ENTRIES];
     int heldCount = 0;
     for (const auto& h : notes_) {
         if (!h.isValid()) continue;
@@ -1265,7 +1296,7 @@ void CInstCh::stealOldestNoteIfNeeded()
     }
     const uint8_t stealNote = heldNotes[oldestIdx];
 
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (h.isValid() && h.note == stealNote) {
             // ボイススティールで devCh が別の発音に再利用されていないか確認
@@ -1278,7 +1309,7 @@ void CInstCh::stealOldestNoteIfNeeded()
 
 void CInstCh::leaveNote(int histIdx)
 {
-    if (histIdx < 0 || histIdx >= MAX_NOTES) return;
+    if (histIdx < 0 || histIdx >= MAX_NOTE_ENTRIES) return;
     if (!notes_[histIdx].isValid()) return;
     notes_[histIdx] = NoteHist{};
     if (timbres_ > 0) --timbres_;
@@ -1286,7 +1317,7 @@ void CInstCh::leaveNote(int histIdx)
 
 void CInstCh::applyVolExpToAll()
 {
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.dev) continue;
         const auto* rl = resolver_.layer(h.layerIdx);
@@ -1299,7 +1330,7 @@ void CInstCh::applyVolExpToAll()
 
 void CInstCh::applyPanpotToAll()
 {
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.dev) continue;
         const auto* rl = resolver_.layer(h.layerIdx);
@@ -1343,7 +1374,7 @@ void CInstCh::applyPitchBendToAll()
 {
     const int16_t commonFine = commonFineKfs();
 
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.dev) continue;
         // 渡すノート番号はh.note(受信したMIDIノート)ではなくh.devNote
@@ -1360,7 +1391,7 @@ void CInstCh::applyPitchBendToAll()
 // enablePM/enableAM=trueを送るだけでよい(noteOn()と同じ考え方)。
 void CInstCh::applyLFOToAll()
 {
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.dev) continue;
         h.dev->enablePM(h.devCh, true);
@@ -1404,7 +1435,7 @@ void CInstCh::setSoftLfoRate(uint8_t rate)
 void CInstCh::setSoftLfoDepth(uint8_t depth)
 {
     lfoDepthOverrideCents_ = static_cast<int16_t>((static_cast<int32_t>(depth) - 64) * 1200 / 64);
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || !h.dev) continue;
         h.dev->setLfoDepthOverride(h.devCh, lfoDepthOverrideCents_);
@@ -1440,7 +1471,7 @@ bool CInstCh::mergeHwPatchOverride(uint8_t layer, const std::string& jsonText)
         if (trimmed == "{}") {
             hwPatchOverrideActive_[layer] = false;
             // 発音中のノートにも即座に「元の音色」を反映する。
-            for (int hi = 0; hi < MAX_NOTES; ++hi) {
+            for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
                 auto& h = notes_[hi];
                 if (!h.isValid() || h.layerIdx != layer || !h.dev) continue;
                 const auto* rl = resolver_.layer(layer);
@@ -1475,7 +1506,7 @@ bool CInstCh::mergeHwPatchOverride(uint8_t layer, const std::string& jsonText)
 
     // 発音中のノートにも即座に反映する(音作りをリアルタイムで
     // 試聴しながら調整できるように)。
-    for (int hi = 0; hi < MAX_NOTES; ++hi) {
+    for (int hi = 0; hi < MAX_NOTE_ENTRIES; ++hi) {
         auto& h = notes_[hi];
         if (!h.isValid() || h.layerIdx != layer || !h.dev) continue;
         h.dev->setVoice(h.devCh, hwPatchOverride_[layer], true);
@@ -1544,7 +1575,7 @@ void CInstCh::clearSwPatchOverrides()
 CRhythmCh::CRhythmCh(uint8_t ch, CFITOM* parent)
     : ch_(ch), fitom_(parent)
 {
-    for (auto& s : noteSlots_) { s.layers.fill(LayerSlot{}); s.gateRem = 0; }
+    for (auto& s : noteSlots_) { s.layers.clear(); s.gateRem = 0; }
     noteAdj_.fill(NoteAdj{});
     noteCache_.fill(NoteCache{});
 }
@@ -1645,15 +1676,15 @@ void CRhythmCh::applyNoteOn(uint8_t midiNote, uint8_t vel, const DrumNote& dn)
         const auto* rl = &rp->layers[li];
         if (!rl || !rl->layer || !rl->layer->isActive()) continue;
 
-        ISoundDevice* dev = fitom_->getDevice(rl->deviceIndex);
-        if (!dev) continue;
+        ISoundDevice* const layerDev = fitom_->getDevice(rl->deviceIndex);
+        if (!layerDev) continue;
 
         const HwPatch* patch = rl->hwPatch;
         // サンプルベース音源系 (VOICE_PATCH_AWM等) の場合のみ非nullptr。
         // patchとは排他 (PatchManager::resolve()が保証する)。
         // patch==nullptrでもsamplePatchがあれば発音する(AWM系のドラム音色)。
-        const SampleZonePatch* samplePatch = rl->samplePatch;
-        if (!patch && !samplePatch) continue;
+        const SampleZonePatch* const layerSample = rl->samplePatch;
+        if (!patch && !layerSample) continue;
 
         // ─── チャンネル割り当て ─────────────────────────────────────
         // 内蔵リズム音源(COPNARhythm/COPLLRhythm)の「チャンネル番号=
@@ -1677,90 +1708,103 @@ void CRhythmCh::applyNoteOn(uint8_t midiNote, uint8_t vel, const DrumNote& dn)
         playNote = std::clamp(playNote, 0, 127);
         int16_t fine = static_cast<int16_t>(dn.fineTune);
 
-        // このノートに適用すべきSwPatch(パフォーマンスパッチ)。
-        // DrumNote.swBank/swProgによる上書き(layer[0]専用の制約)は
-        // resolveNote()内で事前に解決・キャッシュ済み
-        // (noteCache_[midiNote].effectiveSwPatch0)。layer[0]以外は、
-        // そのレイヤーが参照するHwPatch自身のswPatchをそのまま使う。
-        // assignCh/allocCh呼び出し時に直接渡す。
-        const SwPatch* effectiveSwPatch =
-            (li == 0) ? noteCache_[midiNote].effectiveSwPatch0 : rl->swPatch;
-        // サンプルベース音源系(samplePatch経由)は、上記までの解決が
-        // 常にnullptrになる(resolveTriple/resolveNoteはノート未確定の
-        // Program Change相当のタイミングで走るため、ゾーンを特定できない)。
-        // ここでplayNote/adjVelが確定した時点で、実際に一致するゾーン
-        // 自身のswBank/swProgを解決する(HwPatch側の「自身の参照」層と
-        // 同じ位置づけ)。
-        if (!effectiveSwPatch && samplePatch) {
-            if (const SampleZone* zone = samplePatch->resolveZone(
-                    static_cast<uint8_t>(playNote), static_cast<uint8_t>(adjVel))) {
-                effectiveSwPatch = fitom_->getPatchManager().resolveSwPatch(
-                    zone->swBank, zone->swProg);
-            }
-        }
+        // 当たるゾーンが重なっていれば、重ねごとにチャンネルを1つ取って全部鳴らす
+        // (CInstCh::noteOn()と同じ。PatchData.hのSampleZonePatch::zoneLayers)。
+        const int zoneLayerCount = layerSample ? layerSample->zoneLayerCount() : 1;
+        for (int zi = 0; zi < zoneLayerCount; ++zi) {
+            const SampleZonePatch* samplePatch = layerSample
+                ? layerSample->soundingLayer(zi, static_cast<uint8_t>(playNote),
+                                             static_cast<uint8_t>(adjVel))
+                : nullptr;
+            if (layerSample && !samplePatch) continue;
+            ISoundDevice* dev = layerDev;
 
-        uint8_t devCh = 0xFF;
-        if (rl->forcedCh >= 0) {
-            // ハードウェア制約による強制チャンネル(ビルトインリズム等)。
-            devCh = dev->assignCh(static_cast<uint8_t>(rl->forcedCh), this, patch,
-                                   static_cast<uint8_t>(adjVel), effectiveSwPatch, samplePatch);
-        } else {
-            // 同一ノートの再打鍵は、直前の発音と同じ物理チャンネルを取り
-            // 直す。assignCh()がKey Off(+各ドライバのwasReleasing事前
-            // ダンプ)を挟んでから再アタックするため、前の音は物理的な
-            // リトリガーで自然に切れる — 同一ノートに対して明示的な強制
-            // ダンプを行う必要がない。参照が既に別の発音へ再利用されている、
-            // あるいはレイヤー構成が変わって別デバイスになった場合は
-            // 通常のチャンネル割り当てにフォールバックする。
-            const LayerSlot& prev = slots.layers[li];
-            if (prev.dev == dev && prev.isValidRef(this)) {
-                devCh = dev->assignCh(prev.devCh, this, patch,
+            // このノートに適用すべきSwPatch(パフォーマンスパッチ)。
+            // DrumNote.swBank/swProgによる上書き(layer[0]専用の制約)は
+            // resolveNote()内で事前に解決・キャッシュ済み
+            // (noteCache_[midiNote].effectiveSwPatch0)。layer[0]以外は、
+            // そのレイヤーが参照するHwPatch自身のswPatchをそのまま使う。
+            // assignCh/allocCh呼び出し時に直接渡す。
+            const SwPatch* effectiveSwPatch =
+                (li == 0) ? noteCache_[midiNote].effectiveSwPatch0 : rl->swPatch;
+            // サンプルベース音源系(samplePatch経由)は、上記までの解決が
+            // 常にnullptrになる(resolveTriple/resolveNoteはノート未確定の
+            // Program Change相当のタイミングで走るため、ゾーンを特定できない)。
+            // ここでplayNote/adjVelが確定した時点で、実際に一致するゾーン
+            // 自身のswBank/swProgを解決する(HwPatch側の「自身の参照」層と
+            // 同じ位置づけ)。
+            if (!effectiveSwPatch && samplePatch) {
+                if (const SampleZone* zone = samplePatch->resolveZone(
+                        static_cast<uint8_t>(playNote), static_cast<uint8_t>(adjVel))) {
+                    effectiveSwPatch = fitom_->getPatchManager().resolveSwPatch(
+                        zone->swBank, zone->swProg);
+                }
+            }
+
+            uint8_t devCh = 0xFF;
+            if (rl->forcedCh >= 0) {
+                // ハードウェア制約による強制チャンネル(ビルトインリズム等)。
+                devCh = dev->assignCh(static_cast<uint8_t>(rl->forcedCh), this, patch,
                                        static_cast<uint8_t>(adjVel), effectiveSwPatch, samplePatch);
+            } else {
+                // 同一ノートの再打鍵は、直前の発音と同じ物理チャンネルを取り
+                // 直す。assignCh()がKey Off(+各ドライバのwasReleasing事前
+                // ダンプ)を挟んでから再アタックするため、前の音は物理的な
+                // リトリガーで自然に切れる — 同一ノートに対して明示的な強制
+                // ダンプを行う必要がない。参照が既に別の発音へ再利用されている、
+                // あるいはレイヤー構成が変わって別デバイスになった場合は
+                // 通常のチャンネル割り当てにフォールバックする。
+                const LayerSlot* prev = slots.find(li, zi);
+                if (prev && prev->dev == dev && prev->isValidRef(this)) {
+                    devCh = dev->assignCh(prev->devCh, this, patch,
+                                           static_cast<uint8_t>(adjVel), effectiveSwPatch, samplePatch);
+                }
+                if (devCh == 0xFF) {
+                    devCh = dev->allocCh(this, patch, static_cast<uint8_t>(adjVel),
+                                          effectiveSwPatch, samplePatch);
+                }
             }
-            if (devCh == 0xFF) {
-                devCh = dev->allocCh(this, patch, static_cast<uint8_t>(adjVel),
-                                      effectiveSwPatch, samplePatch);
-            }
+            if (devCh == 0xFF) continue;
+
+            // ─── パラメータ設定 ─────────────────────────────────────────
+            // ボリューム (ドラム全体 vol + レイヤーオフセット)
+            int adjVol = static_cast<int>(volume_) + rl->layer->volumeOffset;
+            adjVol = std::clamp(adjVol, 0, 127);
+            dev->setVolume(devCh, static_cast<uint8_t>(adjVol), false);
+
+            // パン (DrumNote.pan + レイヤーの pan_offset + NRPN)
+            int adjPan = static_cast<int>(dn.pan)
+                       + rl->layer->panOffset
+                       + adj.pan;
+            adjPan = std::clamp(adjPan, -64, 63);
+            dev->setPanpot(devCh, static_cast<int8_t>(adjPan), false);
+
+            // ノート/ファインチューン設定(playNote/fineは上で計算済み)。
+            dev->setNoteFine(devCh, static_cast<uint8_t>(playNote), fine, true);
+
+            // CRhythmChはCC#1(ソフトウェアLFO)/CC#77(Depth補正)を一切扱わない
+            // (GM2リズムパートにこれらのコントローラという概念自体が無い)ため、
+            // 常に「補正なし」を毎ノートオン強制pushして、このdevChを直前に使っていた
+            // 別のMIDIチャンネル(CInstCh)のVoiceProcessor::cc1Value_/
+            // lfoDepthOverrideCents_残留を上書きする。CInstCh::noteOn()と同じ
+            // devChの使い回し対策で、これが無いと
+            // 「CC#1でLFOをかけたメロディch」→「ドラムノート(素通り)」→
+            // 「CC#1を送っていない別のメロディch」の順でdevChを使い回したとき、
+            // ドラムノートを経由して残留LFOがすり抜ける。
+            dev->setCC1Modulation(devCh, 0, 0);
+            dev->setLfoDepthOverride(devCh, 0); // オフセット解除(補正なし)
+
+            dev->noteOn(devCh, static_cast<uint8_t>(adjVel));
+
+            // 発音記録。noteOnSeqはdev->noteOn()がインクリメントした後の値を
+            // 読む必要があるため、必ずここ(noteOn呼び出しの後)で取得する。
+            const ChState* cs = dev->getChState(devCh);
+            slots.slotFor(li, zi) = LayerSlot{ dev, devCh,
+                                               static_cast<uint8_t>(li),
+                                               static_cast<uint8_t>(zi),
+                                               cs ? cs->noteOnSeq : 0,
+                                               true };
         }
-        if (devCh == 0xFF) continue;
-
-        // ─── パラメータ設定 ─────────────────────────────────────────
-        // ボリューム (ドラム全体 vol + レイヤーオフセット)
-        int adjVol = static_cast<int>(volume_) + rl->layer->volumeOffset;
-        adjVol = std::clamp(adjVol, 0, 127);
-        dev->setVolume(devCh, static_cast<uint8_t>(adjVol), false);
-
-        // パン (DrumNote.pan + レイヤーの pan_offset + NRPN)
-        int adjPan = static_cast<int>(dn.pan)
-                   + rl->layer->panOffset
-                   + adj.pan;
-        adjPan = std::clamp(adjPan, -64, 63);
-        dev->setPanpot(devCh, static_cast<int8_t>(adjPan), false);
-
-        // ノート/ファインチューン設定(playNote/fineは上で計算済み)。
-        dev->setNoteFine(devCh, static_cast<uint8_t>(playNote), fine, true);
-
-        // CRhythmChはCC#1(ソフトウェアLFO)/CC#77(Depth補正)を一切扱わない
-        // (GM2リズムパートにこれらのコントローラという概念自体が無い)ため、
-        // 常に「補正なし」を毎ノートオン強制pushして、このdevChを直前に使っていた
-        // 別のMIDIチャンネル(CInstCh)のVoiceProcessor::cc1Value_/
-        // lfoDepthOverrideCents_残留を上書きする。CInstCh::noteOn()と同じ
-        // devChの使い回し対策で、これが無いと
-        // 「CC#1でLFOをかけたメロディch」→「ドラムノート(素通り)」→
-        // 「CC#1を送っていない別のメロディch」の順でdevChを使い回したとき、
-        // ドラムノートを経由して残留LFOがすり抜ける。
-        dev->setCC1Modulation(devCh, 0, 0);
-        dev->setLfoDepthOverride(devCh, 0); // オフセット解除(補正なし)
-
-        dev->noteOn(devCh, static_cast<uint8_t>(adjVel));
-
-        // 発音記録。noteOnSeqはdev->noteOn()がインクリメントした後の値を
-        // 読む必要があるため、必ずここ(noteOn呼び出しの後)で取得する。
-        const ChState* cs = dev->getChState(devCh);
-        slots.layers[li] = LayerSlot{ dev, devCh,
-                                       static_cast<uint8_t>(li),
-                                       cs ? cs->noteOnSeq : 0,
-                                       true };
     }
 }
 

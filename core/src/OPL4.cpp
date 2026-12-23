@@ -104,8 +104,7 @@ protected:
         const auto& s = chState_[ch];
         if (s.lastNote >= 128) return ret;
 
-        const SampleZone* zone = s.samplePatch
-            ? s.samplePatch->resolveZone(s.lastNote, s.velocity) : nullptr;
+        const SampleZone* zone = s.sampleZone;
         double keyScaling       = zone ? static_cast<double>(zone->keyScaling) / 100.0 : 1.0;
         double pitchOffset128th = zone ? static_cast<double>(zone->pitchOffset) : 0.0;
 
@@ -145,8 +144,7 @@ protected:
     // 箇所参照)。
     void updateVoice(uint8_t ch) override {
         const auto& s = chState_[ch];
-        const SampleZone* zone = s.samplePatch
-            ? s.samplePatch->resolveZone(s.lastNote, s.velocity) : nullptr;
+        const SampleZone* zone = s.sampleZone;
         uint16_t waveNum = zone ? zone->waveIndex : 0;
         // ヘッダ表の位置はチップに1つしか無く、下のreg 0x08の書き込みで始まる
         // ヘッダの読み込みの時にだけ使われる。鳴らすバンクごとに違ってよいよう、
@@ -205,8 +203,7 @@ protected:
     // 無いと一部楽器が相対的に大きすぎ/小さすぎに聞こえる)。
     void updateVolExp(uint8_t ch) override {
         const auto& s = chState_[ch];
-        const SampleZone* zone = s.samplePatch
-            ? s.samplePatch->resolveZone(s.lastNote, s.velocity) : nullptr;
+        const SampleZone* zone = s.sampleZone;
         uint8_t loudness = fitom::calcVolExpVel(s.volume, s.expression, s.velocity);
         int rawTotalLevel = 127 - static_cast<int>(loudness); // 7bit、大きいほど減衰
         int totalLevel = rawTotalLevel;

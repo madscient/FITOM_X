@@ -149,6 +149,7 @@
 | OPLL EGT/RR静的変換 (`SR>0`ならEGT=0+RRレジスタ=SR。OPL系とは別方式。動的制御が実チップで効かないことをFITOM_Xとは別の環境で確かめた確定仕様) | ✅ | `docs/design/chip-notes.md`, `docs/manuals/hwpatch-reference.md` |
 | ドラムのチョークグループ (`DrumPatch::chokeGroups`) | ✅ | `docs/design/patch-resolution.md` |
 | PCMバンクの複数併用、パッチピッカー用named patchの自動合成 | ✅ | `docs/design/patch-resolution.md`, `docs/manuals/bank-reference.md` |
+| サンプル系の重なったゾーン (ノートとベロシティに当たるゾーンを全部同時に鳴らす。旋律・ドラムとも。鳴らすゾーンはノートオンで決め、発音中のピッチベンド・ポルタメントでは変えない) | ✅ | `docs/design/patch-resolution.md`「サンプル系」, `docs/manuals/hwpatch-reference.md` |
 | pcmbank/samplezonebankへのSwPatch紐づけ (AWMは非対応、4節) | ✅ | `docs/design/patch-resolution.md`, `docs/manuals/bank-reference.md`, `docs/manuals/hwpatch-reference.md` |
 | プロファイルの`banks`の外部ファイル分離、`bank_overrides` | ✅ | `docs/manuals/profile-reference.md` |
 | SF2直行パス (FITOM_X本体側: 設定・MIDIディスパッチ・プライベートSysEx・`phdr`パース・GUI表示) | ✅ | `docs/design/sf2-direct-path.md`, `docs/manuals/midi-message-reference.md` |
