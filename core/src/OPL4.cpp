@@ -32,7 +32,7 @@ namespace fitom {
 //    0x38-0x4F: Octave(bit7-4) | PseudoReverb(bit3) | F_NUMBER上位3bit(bit2-0)
 //    0x50-0x67: TotalLevel(bit7-1) | LevelDirect(bit0)
 //    0x68-0x7F: KEYON(bit7) | DAMP(bit6) | LFORST(bit5) | CH(bit4,出力ピン選択,常に0) | Panpot(bit3-0,2の補数符号付き4bit,0=中央)
-//    0x80-0x97: LFO(bit6-4) | VIB(bit2-0)
+//    0x80-0x97: LFO(bit5-3) | VIB(bit2-0)
 //    0x98-0xAF: AR(bit7-4) | D1R(bit3-0)
 //    0xB0-0xC7: DL(bit7-4) | D2R(bit3-0)
 //    0xC8-0xDF: RateCorrection(bit7-4) | RR(bit3-0)
@@ -159,6 +159,15 @@ protected:
         setReg(static_cast<uint16_t>(0x20 + ch),
                static_cast<uint8_t>(reg20cur | ((waveNum >> 8) & 1)), true);
         setReg(static_cast<uint16_t>(0x08 + ch), static_cast<uint8_t>(waveNum & 0xFF), true);
+        // LFORST(reg 0x68 bit5)は、発音の準備の間だけ1にし、updateKey(true)で0に
+        // 戻す(ALSAのsnd_opl4_note_on()と同じ順)。実チップは1の間LFOを0に止めた
+        // ままにするので、立てたままキーオンするとビブラートもトレモロも掛からない。
+        // 準備中に立てておくのは、ヘッダの読み込みの間ずっと1を保ち、短すぎる
+        // パルスにしないため。KEYONが立っている間(発音中の呼び出し)は触らない。
+        uint8_t misc = getReg(static_cast<uint16_t>(0x68 + ch));
+        if ((misc & 0x80) == 0) {
+            setReg(static_cast<uint16_t>(0x68 + ch), static_cast<uint8_t>((misc & 0x0F) | 0x20), true);
+        }
         updateVolExp(ch);
         updatePanpot(ch);
     }
@@ -247,24 +256,26 @@ protected:
     void updateSustain(uint8_t /*ch*/) override {}
     void updateTL(uint8_t, uint8_t, uint8_t) override {}
 
-    // KEYON(bit7)/DAMP(bit6)/LFORST(bit5)/CH(bit4,常に0=FMとミックス)を制御。
-    // ノートオン時: KEYON=1, DAMP=0, LFORST=1 (LFO波形をリセットしてから開始)。
-    // ノートオフ時: KEYON=0 (DAMP/LFORSTも0に戻す)。
+    // reg 0x68 の KEYON(bit7)/DAMP(bit6)/LFORST(bit5)。CH(bit4)は常に0(FMとミックス)。
+    // キーオンは KEYON だけを立て、準備中に立てた LFORST(updateVoice()参照)と
+    // 前の音の DAMP を下ろす。キーオフは DAMP を保つ: forceDamp() が立てた DAMP は
+    // 次のキーオンまで立てておかないと効かない(ymfm はエンベロープを進めるときに
+    // レジスタの値を見るので、立ててすぐ下ろすと見落とす)。
     void updateKey(uint8_t ch, bool keyOn) override {
-        uint8_t cur = getReg(static_cast<uint16_t>(0x68 + ch)) & 0x0F; // Panpot保持
-        uint8_t bits = keyOn ? (0x80 | 0x20) : 0x00; // KEYON|LFORST or 全クリア
-        setReg(static_cast<uint16_t>(0x68 + ch),
-               static_cast<uint8_t>(cur | bits), true);
+        uint8_t cur = getReg(static_cast<uint16_t>(0x68 + ch));
+        uint8_t val = keyOn ? static_cast<uint8_t>((cur & 0x0F) | 0x80)
+                            : static_cast<uint8_t>(cur & 0x4F);
+        setReg(static_cast<uint16_t>(0x68 + ch), val, true);
     }
 
-    // 強制ダンプ (CC#120 All Sound Off等)。DAMPビット(bit6)を追加するだけで、
-    // 現在のKEYON/Panpot状態は変更しない (データシート: "decay stateでDAMP=1にする"
-    // という記述に準拠、既存状態への上書きではなく追加のビットとして扱う)。
+    // CC#120・チョークの強制ダンプ。ALSAのsnd_opl4_terminate_voice()と同じく、
+    // KEYON=0 と DAMP=1 を1回で書く。続く noteOff() は ChState を Releasing へ
+    // 移すためで、updateKey(false) は DAMP を保つ。
     void forceDamp(uint8_t ch) override {
         if (ch >= maxChs_) return;
         uint8_t cur = getReg(static_cast<uint16_t>(0x68 + ch));
         setReg(static_cast<uint16_t>(0x68 + ch),
-               static_cast<uint8_t>(cur | 0x40), true);
+               static_cast<uint8_t>((cur & 0x0F) | 0x40), true);
         noteOff(ch);
     }
 };

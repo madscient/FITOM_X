@@ -1044,6 +1044,91 @@ TEST_CASE("COPL4AWM uses LevelDirect=1 before KEYON (note-on) and "
     CHECK((port.regs[reg50] & 0x01) == 0);   // 発音中の変化はLevelDirect=0(補間)
 }
 
+// reg 0x68 bit5(LFORST)が1の間、実チップはLFOを0に止めたままにし、ビブラートも
+// トレモロも掛からない。ALSAのsnd_opl4_note_on()は、準備の間だけbit5を立て、
+// キーオンの書き込み(`(reg_misc & 0x1f) | KEY_ON`)で下ろす。キーオンの書き込みで
+// bit5が0であること、その前にbit5=1・KEYON=0の書き込みがあること、発音中の
+// 呼び直し(ピッチベンドでのsetNoteFine())でbit5が立たないことを見る。
+// 定位(下位4bit)は、どの書き込みでも保たれなければならない。
+TEST_CASE("COPL4AWM raises LFORST (reg 0x68 bit5) only while setting up a voice "
+          "and clears it with KEYON", "[sounddevice][opl4]")
+{
+    RecordingPort port;
+    OffsetPort awmPort(&port, 0x200);
+    auto dev = createCOPL4AWM(&awmPort, 44100);
+    dev->init();
+
+    SampleZonePatch patch;
+    patch.id = 1;
+    patch.zones.push_back(SampleZone{0, 127, 0, 127, 6});
+
+    uint8_t ch = dev->allocCh(nullptr, nullptr, 100, nullptr, &patch);
+    REQUIRE(ch != 0xFF);
+    dev->setPanpot(ch, 63, false); // 右いっぱい: 定位の4bitは+7
+    dev->setNoteFine(ch, 60, 0, true);
+    dev->noteOn(ch, 100);
+
+    const uint16_t reg68 = static_cast<uint16_t>(0x200 + 0x68 + ch);
+    int keyOnIdx = -1;
+    int resetIdx = -1;
+    for (size_t i = 0; i < port.history.size(); ++i) {
+        const auto& [addr, data] = port.history[i];
+        if (addr != reg68) continue;
+        if ((data & 0x80) != 0) { keyOnIdx = static_cast<int>(i); break; }
+        if ((data & 0x20) != 0) resetIdx = static_cast<int>(i);
+    }
+    REQUIRE(keyOnIdx >= 0);
+    CHECK(resetIdx >= 0);
+    CHECK(resetIdx < keyOnIdx);
+    CHECK((port.history[keyOnIdx].second & 0x20) == 0);
+    CHECK((port.regs[reg68] & 0xE0) == 0x80);
+    CHECK((port.regs[reg68] & 0x0F) == 0x07);
+
+    dev->setNoteFine(ch, 60, 32, true); // 発音中のピッチベンド相当
+    CHECK((port.regs[reg68] & 0xE0) == 0x80);
+    CHECK((port.regs[reg68] & 0x0F) == 0x07);
+}
+
+// CC#120とチョークのforceDamp()は、ALSAのsnd_opl4_terminate_voice()と同じく
+// KEYON=0・DAMP=1にし、DAMPを次のキーオンまで立てておく。ymfmはDAMPを
+// エンベロープを進めるときにレジスタから読むので、立てた直後に下ろすと
+// 見落とす。発音中のチャンネルを止めたあとに来るノートオフ(リリース中の
+// チャンネルへのnoteOff())でもDAMPが下りないこと、次のキーオンで下りることを見る。
+TEST_CASE("COPL4AWM forceDamp leaves DAMP set with KEYON cleared until the next "
+          "note-on", "[sounddevice][opl4]")
+{
+    RecordingPort port;
+    OffsetPort awmPort(&port, 0x200);
+    auto dev = createCOPL4AWM(&awmPort, 44100);
+    dev->init();
+
+    SampleZonePatch patch;
+    patch.id = 1;
+    patch.zones.push_back(SampleZone{0, 127, 0, 127, 6});
+
+    uint8_t ch = dev->allocCh(nullptr, nullptr, 100, nullptr, &patch);
+    REQUIRE(ch != 0xFF);
+    dev->setPanpot(ch, -64, false); // 左いっぱい: 定位の4bitは-7(0x9)
+    dev->setNoteFine(ch, 60, 0, true);
+    dev->noteOn(ch, 100);
+
+    const uint16_t reg68 = static_cast<uint16_t>(0x200 + 0x68 + ch);
+    REQUIRE((port.regs[reg68] & 0x80) != 0);
+
+    dev->forceDamp(ch);
+    CHECK((port.regs[reg68] & 0xC0) == 0x40);
+    CHECK((port.regs[reg68] & 0x0F) == 0x09);
+
+    dev->noteOff(ch);
+    CHECK((port.regs[reg68] & 0xC0) == 0x40);
+
+    REQUIRE(dev->assignCh(ch, nullptr, nullptr, 100, nullptr, &patch) == ch);
+    dev->setNoteFine(ch, 62, 0, true);
+    dev->noteOn(ch, 100);
+    CHECK((port.regs[reg68] & 0xC0) == 0x80);
+    CHECK((port.regs[reg68] & 0x0F) == 0x09);
+}
+
 // COPLRhythm::writeOperatorRegs()は、キャリア側のエンベロープ
 // (AR/DR/SL/SR/RR)をVoiceProcessorから読む際、常にop0ではなく実際の
 // オペレータ番号(velOpIdx)を参照しなければならない。HH/SD/TOM/CYMは
