@@ -396,7 +396,7 @@
           "key_min": 20,
           "key_max": 39,
           "wave_index": 300,
-          "pitch_offset": 7474,
+          "pitch_offset": 7486,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 180
@@ -405,7 +405,7 @@
           "key_min": 40,
           "key_max": 45,
           "wave_index": 301,
-          "pitch_offset": 6816,
+          "pitch_offset": 6803,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 180
@@ -414,7 +414,7 @@
           "key_min": 46,
           "key_max": 51,
           "wave_index": 302,
-          "pitch_offset": 5899,
+          "pitch_offset": 5912,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 180
@@ -423,7 +423,7 @@
           "key_min": 52,
           "key_max": 57,
           "wave_index": 303,
-          "pitch_offset": 5290,
+          "pitch_offset": 5275,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 180
@@ -432,7 +432,7 @@
           "key_min": 58,
           "key_max": 63,
           "wave_index": 304,
-          "pitch_offset": 4260,
+          "pitch_offset": 4274,
           "key_scaling": 100,
           "tone_attenuate": 10,
           "volume_factor": 180
@@ -441,7 +441,7 @@
           "key_min": 64,
           "key_max": 69,
           "wave_index": 305,
-          "pitch_offset": 3625,
+          "pitch_offset": 3611,
           "key_scaling": 100,
           "tone_attenuate": 10,
           "volume_factor": 180
@@ -450,7 +450,7 @@
           "key_min": 70,
           "key_max": 75,
           "wave_index": 306,
-          "pitch_offset": 3116,
+          "pitch_offset": 3129,
           "key_scaling": 100,
           "tone_attenuate": 4,
           "volume_factor": 180
@@ -459,25 +459,25 @@
           "key_min": 76,
           "key_max": 82,
           "wave_index": 307,
-          "pitch_offset": 2081,
+          "pitch_offset": 2074,
           "key_scaling": 100,
-          "tone_attenuate": 3,
+          "tone_attenuate": 7,
           "volume_factor": 180
         },
         {
           "key_min": 83,
           "key_max": 88,
           "wave_index": 308,
-          "pitch_offset": 1444,
+          "pitch_offset": 1457,
           "key_scaling": 100,
-          "tone_attenuate": 7,
+          "tone_attenuate": 1,
           "volume_factor": 180
         },
         {
           "key_min": 89,
           "key_max": 109,
           "wave_index": 309,
-          "pitch_offset": 1915,
+          "pitch_offset": 1903,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 180
@@ -2304,7 +2304,7 @@
           "key_min": 21,
           "key_max": 108,
           "wave_index": 2,
-          "pitch_offset": 4513,
+          "pitch_offset": 4501,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 180
@@ -3648,7 +3648,7 @@
           "key_min": 1,
           "key_max": 42,
           "wave_index": 204,
-          "pitch_offset": 9853,
+          "pitch_offset": 9844,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 172
@@ -3657,7 +3657,7 @@
           "key_min": 43,
           "key_max": 54,
           "wave_index": 205,
-          "pitch_offset": 6785,
+          "pitch_offset": 6776,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 172
@@ -3666,7 +3666,7 @@
           "key_min": 55,
           "key_max": 66,
           "wave_index": 202,
-          "pitch_offset": 5248,
+          "pitch_offset": 5239,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 172
@@ -3675,7 +3675,7 @@
           "key_min": 67,
           "key_max": 78,
           "wave_index": 207,
-          "pitch_offset": 3713,
+          "pitch_offset": 3704,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 172
@@ -3684,7 +3684,7 @@
           "key_min": 79,
           "key_max": 90,
           "wave_index": 206,
-          "pitch_offset": 2176,
+          "pitch_offset": 2167,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 172
@@ -3693,7 +3693,7 @@
           "key_min": 91,
           "key_max": 127,
           "wave_index": 203,
-          "pitch_offset": 640,
+          "pitch_offset": 631,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 172
@@ -3816,7 +3816,7 @@
           "key_min": 1,
           "key_max": 39,
           "wave_index": 280,
-          "pitch_offset": 9108,
+          "pitch_offset": 9098,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3825,7 +3825,7 @@
           "key_min": 40,
           "key_max": 45,
           "wave_index": 281,
-          "pitch_offset": 8345,
+          "pitch_offset": 8335,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3834,7 +3834,7 @@
           "key_min": 46,
           "key_max": 51,
           "wave_index": 282,
-          "pitch_offset": 7570,
+          "pitch_offset": 7560,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3843,7 +3843,7 @@
           "key_min": 52,
           "key_max": 57,
           "wave_index": 283,
-          "pitch_offset": 6809,
+          "pitch_offset": 6799,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3852,7 +3852,7 @@
           "key_min": 58,
           "key_max": 63,
           "wave_index": 284,
-          "pitch_offset": 6047,
+          "pitch_offset": 6037,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3861,7 +3861,7 @@
           "key_min": 64,
           "key_max": 69,
           "wave_index": 285,
-          "pitch_offset": 5282,
+          "pitch_offset": 5272,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3870,7 +3870,7 @@
           "key_min": 70,
           "key_max": 75,
           "wave_index": 286,
-          "pitch_offset": 4525,
+          "pitch_offset": 4515,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3879,7 +3879,7 @@
           "key_min": 76,
           "key_max": 81,
           "wave_index": 287,
-          "pitch_offset": 3746,
+          "pitch_offset": 3736,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3888,7 +3888,7 @@
           "key_min": 82,
           "key_max": 87,
           "wave_index": 288,
-          "pitch_offset": 3017,
+          "pitch_offset": 3007,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3897,7 +3897,7 @@
           "key_min": 88,
           "key_max": 93,
           "wave_index": 289,
-          "pitch_offset": 2171,
+          "pitch_offset": 2161,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3906,7 +3906,7 @@
           "key_min": 94,
           "key_max": 102,
           "wave_index": 290,
-          "pitch_offset": 1426,
+          "pitch_offset": 1416,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -3915,7 +3915,7 @@
           "key_min": 103,
           "key_max": 127,
           "wave_index": 291,
-          "pitch_offset": -110,
+          "pitch_offset": -120,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 200
@@ -4809,7 +4809,7 @@
           "key_min": 1,
           "key_max": 39,
           "wave_index": 211,
-          "pitch_offset": 9100,
+          "pitch_offset": 9088,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4818,7 +4818,7 @@
           "key_min": 40,
           "key_max": 45,
           "wave_index": 218,
-          "pitch_offset": 8341,
+          "pitch_offset": 8329,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4827,7 +4827,7 @@
           "key_min": 46,
           "key_max": 51,
           "wave_index": 212,
-          "pitch_offset": 7564,
+          "pitch_offset": 7552,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4836,7 +4836,7 @@
           "key_min": 52,
           "key_max": 57,
           "wave_index": 219,
-          "pitch_offset": 6791,
+          "pitch_offset": 6779,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4845,7 +4845,7 @@
           "key_min": 58,
           "key_max": 63,
           "wave_index": 213,
-          "pitch_offset": 6048,
+          "pitch_offset": 6036,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4854,7 +4854,7 @@
           "key_min": 64,
           "key_max": 69,
           "wave_index": 220,
-          "pitch_offset": 5263,
+          "pitch_offset": 5251,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4863,7 +4863,7 @@
           "key_min": 70,
           "key_max": 75,
           "wave_index": 214,
-          "pitch_offset": 4499,
+          "pitch_offset": 4487,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4872,7 +4872,7 @@
           "key_min": 76,
           "key_max": 81,
           "wave_index": 221,
-          "pitch_offset": 3747,
+          "pitch_offset": 3735,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4881,7 +4881,7 @@
           "key_min": 82,
           "key_max": 87,
           "wave_index": 215,
-          "pitch_offset": 3018,
+          "pitch_offset": 3006,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4890,7 +4890,7 @@
           "key_min": 88,
           "key_max": 93,
           "wave_index": 222,
-          "pitch_offset": 2173,
+          "pitch_offset": 2161,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4899,7 +4899,7 @@
           "key_min": 94,
           "key_max": 99,
           "wave_index": 216,
-          "pitch_offset": 1427,
+          "pitch_offset": 1415,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -4908,7 +4908,7 @@
           "key_min": 100,
           "key_max": 127,
           "wave_index": 217,
-          "pitch_offset": -109,
+          "pitch_offset": -121,
           "key_scaling": 100,
           "tone_attenuate": 0,
           "volume_factor": 206
@@ -5661,10 +5661,10 @@
           "key_min": 21,
           "key_max": 108,
           "wave_index": 9,
-          "pitch_offset": 8078,
+          "pitch_offset": 3583,
           "key_scaling": 5,
           "tone_attenuate": 0,
-          "volume_factor": 194
+          "volume_factor": 174
         }
       ]
     },
@@ -5724,10 +5724,10 @@
           "key_min": 21,
           "key_max": 108,
           "wave_index": 54,
-          "pitch_offset": 8273,
-          "key_scaling": 20,
+          "pitch_offset": 8115,
+          "key_scaling": 5,
           "tone_attenuate": 0,
-          "volume_factor": 196
+          "volume_factor": 198
         }
       ]
     },
